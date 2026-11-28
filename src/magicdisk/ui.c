@@ -20,9 +20,30 @@
 #define NAV_PGDN (256 + 81)
 #define NAV_HOME (256 + 71)
 #define NAV_END (256 + 79)
+#define NAV_DEL (256 + 83)
 #define KEY_F1 (256 + 59)
 #define KEY_F8 (256 + 66)
 #define KEY_F10 (256 + 68)
+/* Alt+letter arrives as a zero byte and the letter's scan code. */
+#define ALT_A (256 + 0x1e)
+#define ALT_D (256 + 0x20)
+#define ALT_F (256 + 0x21)
+#define ALT_H (256 + 0x23)
+#define ALT_R (256 + 0x13)
+#define ALT_V (256 + 0x2f)
+
+/* Mouse events share the key code space above every BIOS key. Clicks on a
+   registered hot spot arrive as that spot's code instead; others carry the
+   cell in mouse_x/mouse_y. The wheel arrives as NAV_UP/NAV_DOWN. */
+#define MOUSE_CLICK 0x1000
+#define MOUSE_DCLICK 0x1001
+#define MOUSE_RCLICK 0x1002
+#define MOUSE_MOVE 0x1003
+#define MOUSE_WHEEL_UP 0x1004
+#define MOUSE_WHEEL_DOWN 0x1005
+#define MOUSE_OPEN 0x1006 /* double click on a list's selected row */
+#define MENU_TAB 0x1100 /* + menu index: a click on the menu bar */
+#define COMMAND 0x2000  /* + action: a click on a command shortcut */
 
 /* VGA palette: navy workspace, silver chrome, cyan focus, amber warnings. */
 #define WORK 0x17
@@ -33,8 +54,15 @@
 #define AMBER 0x1e
 #define RED 0x1c
 #define CHROME 0x70
+#define HOTKEY 0x74   /* menu-bar accelerator letter */
 #define FOCUS 0x3f
+#define FOCUS_OFF 0x37 /* highlighted but disabled */
 #define TITLE 0x3f
+#define KEYCAP 0x3e /* key names in the key bar */
+#define SHADOW 0x08
+#define BUTTON 0x70
+#define SAFE 0x2f  /* read-only badge */
+#define DANGER 0x4f /* write-mode badge */
 
 typedef struct {
     char code[24];
@@ -64,6 +92,80 @@ typedef struct {
 } Workspace;
 
 static Workspace ui;
+
+/* Menu and shortcut commands. */
+enum {
+    OPEN_IMAGE = 1,
+    OPEN_BIOS,
+    OPEN_DOS,
+    OEM_CODEPAGE,
+    VOLUMES,
+    SEARCH_VOLUMES,
+    RECONSTRUCT_MBR,
+    UNDO_MBR,
+    UNDO_MBR_TORN,
+    RECONSTRUCT_EBR,
+    UNDO_EBR,
+    UNDO_EBR_TORN,
+    REBUILD_RECORD,
+    UNDO_RECORD,
+    UNDO_RECORD_TORN,
+    REBUILD_CONTAINER,
+    UNDO_CONTAINER,
+    UNDO_CONTAINER_TORN,
+    RECONNECT_EBR,
+    UNDO_LINK,
+    UNDO_LINK_TORN,
+    QUIT,
+    CHECK,
+    SURFACE,
+    SURFACE_BLOCK,
+    ALLOCATION,
+    ZOOM_IN,
+    ZOOM_OUT,
+    FINDINGS,
+    SAVE_REPORT,
+    RETEST_BAD,
+    MARK_BAD,
+    UNMARK_BAD,
+    RESTORE_JOURNAL,
+    REBUILD_FSINFO,
+    REBUILD_BOOT_BACKUP,
+    RECOVER_PRIMARY_BOOT,
+    REBUILD_FAT,
+    RECOVER_LOST,
+    EXPORT_FILES,
+    RECOVER_DELETED,
+    RECOVER_DIRECTORIES,
+    RESTORE_TORN,
+    RECLAIM_LOST,
+    REPAIR_FILES,
+    REPAIR_DIRECTORIES,
+    REPAIR_TREE,
+    REPAIR_TREE_SOURCE,
+    REPAIR_ENTRIES,
+    CLEAR_TIMESTAMPS,
+    CLEAR_LFN,
+    REPAIR_LABEL_TEXT,
+    CLEAR_EXTRA_DOTS,
+    REPAIR_ATTRIBUTES,
+    REPAIR_CONFLICTS,
+    REPAIR_LABELS,
+    REPAIR_ALIASES,
+    REBUILD_FAT_HEADERS,
+    AUTOFIX,
+    AUTOFIX_SURFACE,
+    REPAIR_CROSSLINKS,
+    CONVERT_LOST,
+    CMOS_CHECK,
+    CVF_CHECK,
+    SECTOR_VIEW,
+    OWNER_VIEW,
+    UNDO_SECTORS,
+    UNDO_SECTORS_TORN,
+    HELP,
+    ABOUT
+};
 static unsigned short canvas[2000], previous[2000];
 
 static void cell(int x, int y, unsigned ch, unsigned attr)
@@ -79,15 +181,49 @@ static void fill(int x, int y, int w, unsigned ch, unsigned attr)
         cell(x + i, y, ch, attr);
 }
 
+#ifdef MAGICDISK_SCRIPTED_UI
+/* Layout audit for the scripted build: text clipped at the screen edge is
+   reported, so tests catch strings that do not fit their screen. */
+static void layout_fault(const char *what, int y, const char *s)
+{
+    const char *path = getenv("MAGICDISK_LAYOUT_LOG");
+    FILE *log = path ? fopen(path, "a") : NULL;
+
+    if (log) {
+        fprintf(log, "%s row %d: %.80s\n", what, y, s);
+        fclose(log);
+    }
+}
+#endif
+
 static void text(int x, int y, unsigned attr, const char *s)
 {
+#ifdef MAGICDISK_SCRIPTED_UI
+    if ((int)strlen(s) > 80 - x && x >= 0)
+        layout_fault("clipped", y, s);
+#endif
     while (*s && x < 80)
         cell(x++, y, (unsigned char)*s++, attr);
 }
 
+#ifdef MAGICDISK_SCRIPTED_UI
+static struct {
+    int x, y, w, h;
+} frames[16];
+static unsigned frame_count;
+#endif
+
 static void box(int x, int y, int w, int h, const char *title)
 {
     int i;
+#ifdef MAGICDISK_SCRIPTED_UI
+    if (frame_count < 16 && x + w <= 80) {
+        frames[frame_count].x = x;
+        frames[frame_count].y = y;
+        frames[frame_count].w = w;
+        frames[frame_count++].h = h;
+    }
+#endif
     fill(x + 1, y, w - 2, 196, CYAN);
     fill(x + 1, y + h - 1, w - 2, 196, CYAN);
     for (i = 1; i < h - 1; i++) {
@@ -101,6 +237,159 @@ static void box(int x, int y, int w, int h, const char *title)
     cell(x + w - 1, y + h - 1, 217, CYAN);
     if (title)
         text(x + 2, y, BRIGHT, title);
+}
+
+/* Clickable regions of the current frame. draw_workspace() starts a frame;
+   anything painted later registers its own spots, and windows cover what is
+   underneath, so a click always reaches the topmost visible control. */
+typedef struct {
+    signed char x, y, w;
+    int code;
+} HotSpot;
+
+static HotSpot hots[128];
+static unsigned hot_count;
+static int mouse_x, mouse_y, mouse_track;
+
+static void hot_cover(int x, int y, int w, int h)
+{
+    unsigned i, kept = 0;
+
+    for (i = 0; i < hot_count; i++) {
+        const HotSpot *s = &hots[i];
+
+        if (s->y < y || s->y >= y + h || s->x + s->w <= x || s->x >= x + w)
+            hots[kept++] = *s;
+    }
+    hot_count = kept;
+}
+
+static void hot(int x, int y, int w, int code)
+{
+    if (w <= 0 || y < 0 || y >= 25 || x < 0 || x >= 80)
+        return;
+    if (x + w > 80)
+        w = 80 - x;
+    hot_cover(x, y, w, 1);
+    if (hot_count < sizeof(hots) / sizeof(hots[0])) {
+        hots[hot_count].x = (signed char)x;
+        hots[hot_count].y = (signed char)y;
+        hots[hot_count].w = (signed char)w;
+        hots[hot_count++].code = code;
+    }
+}
+
+static int hot_at(int x, int y)
+{
+    unsigned i = hot_count;
+
+    while (i--)
+        if (hots[i].y == y && x >= hots[i].x && x < hots[i].x + hots[i].w)
+            return hots[i].code;
+    return 0;
+}
+
+/* Darken the two columns right of and the row below a window. The status
+   rows stay intact so messages remain readable under every window. */
+static void shadow(int x, int y, int w, int h)
+{
+    int i, j;
+
+    for (j = y + 1; j <= y + h && j < 23; j++)
+        for (i = j == y + h ? x + 2 : x + w; i < x + w + 2 && i < 80; i++)
+            canvas[j * 80 + i] = (unsigned short)((canvas[j * 80 + i] & 255) | (SHADOW << 8));
+}
+
+/* A floating window: frame, shadow, and nothing clickable underneath.
+   Titled windows get a close box ([\376], same as Esc) before the title. */
+static void dialog(int x, int y, int w, int h, const char *title)
+{
+    box(x, y, w, h, NULL);
+    shadow(x, y, w, h);
+    hot_cover(x, y, w, h);
+    if (title) {
+        text(x + 1, y, CYAN, "[");
+        cell(x + 2, y, 254, BRIGHT);
+        text(x + 3, y, CYAN, "]");
+        hot(x + 1, y, 3, 27);
+        text(x + 5, y, BRIGHT, title);
+    }
+}
+
+/* Up/down markers on a scrollable frame's right edge; clicks scroll. */
+static void scroll_marks(int x, int top_y, int bottom_y, int up, int down)
+{
+    cell(x, top_y, up ? 30 : 196, up ? BRIGHT : CYAN);
+    cell(x, bottom_y, down ? 31 : 196, down ? BRIGHT : CYAN);
+    if (up)
+        hot(x, top_y, 1, NAV_PGUP);
+    if (down)
+        hot(x, bottom_y, 1, NAV_PGDN);
+}
+
+/* A push button. The default button (Enter) is drawn in the focus color. */
+static int button(int x, int y, const char *label, int code, int is_default)
+{
+    int w = (int)strlen(label) + 4;
+
+    fill(x, y, w, ' ', is_default ? FOCUS : BUTTON);
+    text(x + 2, y, is_default ? FOCUS : BUTTON, label);
+    cell(x, y, is_default ? 16 : ' ', is_default ? FOCUS : BUTTON);
+    cell(x + w - 1, y, is_default ? 17 : ' ', is_default ? FOCUS : BUTTON);
+    hot(x, y, w, code);
+    return w;
+}
+
+typedef struct {
+    const char *key, *label;
+    int code;
+} KeyHint;
+
+static int enabled(int action);
+
+/* Context key bar on the bottom row: highlighted key names, clickable.
+   With actions (parallel to hints, 0 = always available), keys whose
+   action is unavailable are dimmed and ignore clicks. */
+static void keybar_ex(const KeyHint *hints, const int *actions)
+{
+    const KeyHint *h;
+    int x = 1, gap = 2, total = 0;
+
+    for (h = hints; h->key; h++)
+        total += (int)(strlen(h->key) + strlen(h->label)) + 1 + gap;
+    if (total > 80)
+        gap = 1;
+    fill(0, 24, 80, ' ', TITLE);
+    hot_cover(0, 24, 80, 1);
+    for (; hints->key && x < 79; hints++) {
+        int start = x, on = !actions || !*actions || enabled(*actions);
+
+        text(x, 24, on ? KEYCAP : FOCUS_OFF, hints->key);
+        x += (int)strlen(hints->key) + 1;
+        text(x, 24, on ? TITLE : FOCUS_OFF, hints->label);
+        x += (int)strlen(hints->label);
+        if (on)
+            hot(start, 24, x - start, hints->code);
+        x += gap;
+        if (actions)
+            actions++;
+    }
+}
+
+static void keybar(const KeyHint *hints)
+{
+    keybar_ex(hints, NULL);
+}
+
+/* A hint line inside a window: "Key: action" segments separated by blanks;
+   each segment is clickable. Returns the column after the last segment. */
+static int hint(int x, int y, unsigned attr, const char *label, int code)
+{
+    int w = (int)strlen(label);
+
+    text(x, y, attr, label);
+    hot(x, y, w, code);
+    return x + w + 3;
 }
 
 #ifdef __WATCOMC__
@@ -139,6 +428,42 @@ static void video_palette(void)
 }
 
 static unsigned video_selector;
+static int mouse_ok, mouse_wheel, mouse_buttons;
+
+/* INT 33h with AX = function; BX/CX/DX come back in r. DOS/32A passes these
+   register-only services straight to the real-mode mouse driver. */
+static unsigned mouse_call(unsigned function, union REGS *out)
+{
+    union REGS r;
+
+    memset(&r, 0, sizeof(r));
+    r.w.ax = (unsigned short)function;
+    int386(0x33, &r, &r);
+    if (out)
+        *out = r;
+    return r.w.ax;
+}
+
+static void mouse_open(void)
+{
+    union REGS r;
+
+    /* The real-mode vector may be empty on a bare system: calling it would
+       jump to 0000:0000. DPMI 0200h reads it as CX:DX. */
+    memset(&r, 0, sizeof(r));
+    r.w.ax = 0x0200;
+    r.h.bl = 0x33;
+    int386(0x31, &r, &r);
+    if (r.x.cflag || (!r.w.cx && !r.w.dx))
+        return;
+    mouse_ok = mouse_call(0, NULL) == 0xffff;
+    if (!mouse_ok)
+        return;
+    /* CuteMouse wheel API: AX=574Dh and CX bit 0 when a wheel is present. */
+    mouse_wheel = mouse_call(0x11, &r) == 0x574d && (r.w.cx & 1);
+    mouse_call(1, NULL);
+}
+
 static unsigned old_mode, old_page, old_cursor, old_position;
 static unsigned short saved_screen[2000];
 
@@ -175,6 +500,7 @@ static int video_open(void)
     r.w.cx = 0x2000;
     int386(0x10, &r, &r);
     video_palette();
+    mouse_open();
     return 1;
 }
 
@@ -182,6 +508,8 @@ static void video_close(void)
 {
     union REGS r;
 
+    if (mouse_ok)
+        mouse_call(2, NULL);
     memset(&r, 0, sizeof(r));
     r.w.ax = (unsigned short)old_mode;
     int386(0x10, &r, &r);
@@ -241,6 +569,10 @@ static void flush(void)
     if (!dirty)
         return;
     wait_retrace();
+    /* The driver's text cursor saves the cell under it; hide it while the
+       cells change so it never restores stale contents. */
+    if (mouse_ok)
+        mouse_call(2, NULL);
     for (row = 0; row < 25; row++)
         if (first[row] <= last[row]) {
             unsigned at = row * 80 + first[row], n = last[row] - first[row] + 1u;
@@ -248,9 +580,11 @@ static void flush(void)
             _fmemcpy(vram + at, canvas + at, n * sizeof(canvas[0]));
             memcpy(previous + at, canvas + at, n * sizeof(canvas[0]));
         }
+    if (mouse_ok)
+        mouse_call(1, NULL);
 }
 
-static int key(void)
+static int keyboard(void)
 {
     int k = getch();
     if (k == 0 || k == 224)
@@ -258,11 +592,64 @@ static int key(void)
     return k;
 }
 
+/* Next keyboard or mouse event; blocks unless poll is set (then 0 = none).
+   Presses are reported, not releases; a second press on the same cell
+   within 0.4 s is a double click. Idle time is released to multitaskers. */
+static int raw_event(int poll)
+{
+    static clock_t last_time;
+    static int last_x = -1, last_y;
+
+    for (;;) {
+        union REGS r;
+        int x, y, pressed, moved;
+
+        if (kbhit())
+            return keyboard();
+        if (mouse_ok) {
+            mouse_call(3, &r);
+            x = r.w.cx / 8;
+            y = r.w.dx / 8;
+            x = x > 79 ? 79 : x;
+            y = y > 24 ? 24 : y;
+            moved = x != mouse_x || y != mouse_y;
+            mouse_x = x;
+            mouse_y = y;
+            pressed = r.w.bx & 3 & ~mouse_buttons;
+            mouse_buttons = r.w.bx & 3;
+            if (mouse_wheel && r.h.bh)
+                return (signed char)r.h.bh < 0 ? MOUSE_WHEEL_UP : MOUSE_WHEEL_DOWN;
+            if (pressed & 1) {
+                clock_t now = clock();
+                int twice = x == last_x && y == last_y &&
+                            (unsigned long)(now - last_time) < CLOCKS_PER_SEC * 2 / 5;
+
+                last_time = now;
+                last_x = twice ? -1 : x;
+                last_y = y;
+                return twice ? MOUSE_DCLICK : MOUSE_CLICK;
+            }
+            if (pressed & 2)
+                return MOUSE_RCLICK;
+            if (moved && mouse_track)
+                return MOUSE_MOVE;
+        }
+        if (poll)
+            return 0;
+        memset(&r, 0, sizeof(r));
+        r.w.ax = 0x1680;
+        int386(0x2f, &r, &r);
+    }
+}
+
 #else
 /* Scripted host build of the real workspace for automated UI tests.
    MAGICDISK_KEYS names a script with one action per line:
-     f1..f10, up, down, left, right, home, end, pgup, pgdn, enter, esc, bs, tab,
-     type:TEXT (characters), key:C (one character),
+     f1..f10, up, down, left, right, home, end, pgup, pgdn, del, enter, esc, bs,
+     tab, type:TEXT (characters), key:C (one character), alt:C (Alt+letter),
+     click:X,Y  dclick:X,Y  rclick:X,Y  move:X,Y (mouse at a 0-based cell),
+     clickon:TEXT  dclickon:TEXT (click the first character of TEXT on screen),
+     wheelup, wheeldown,
      wait:TEXT (fail with status 3 unless the screen shows TEXT),
      absent:TEXT (fail unless the screen does not show TEXT).
    MAGICDISK_SCREEN receives the final screen; an exhausted script exits 4. */
@@ -306,6 +693,18 @@ static void dump_screen(void)
         fputs(screen, file);
         fclose(file);
     }
+    /* Optional character/attribute pairs, laid out like VGA text memory. */
+    path = getenv("MAGICDISK_SCREEN_RAW");
+    file = path ? fopen(path, "wb") : NULL;
+    if (file) {
+        unsigned i;
+
+        for (i = 0; i < 2000; i++) {
+            fputc(canvas[i] & 255, file);
+            fputc(canvas[i] >> 8, file);
+        }
+        fclose(file);
+    }
 }
 
 static void video_close(void)
@@ -317,6 +716,20 @@ static void video_close(void)
 
 static void flush(void)
 {
+    unsigned i;
+
+    /* Every frame drawn this frame must keep its right border intact. */
+    for (i = frame_count ? frame_count - 1 : 0; i < frame_count; i++) {
+        int y;
+
+        for (y = frames[i].y + 1; y < frames[i].y + frames[i].h - 1; y++) {
+            unsigned ch = canvas[y * 80 + frames[i].x + frames[i].w - 1] & 255;
+
+            if (ch != 179 && ch != 180 && ch != 31 && ch != 30)
+                layout_fault("border overwritten", y, "right frame edge");
+        }
+    }
+    frame_count = 0;
     memcpy(previous, canvas, sizeof(canvas));
 }
 
@@ -325,6 +738,8 @@ static int kbhit(void)
     return 0;
 }
 
+static int queued_event;
+
 static void script_fail(const char *why, const char *line)
 {
     dump_screen();
@@ -332,7 +747,27 @@ static void script_fail(const char *why, const char *line)
     exit(3);
 }
 
-static int key(void)
+/* Mouse cell from "X,Y" or from the first character of on-screen text. */
+static void script_point(const char *arg, int find, const char *line)
+{
+    char screen[2026];
+
+    if (find) {
+        const char *at;
+
+        screen_text(screen);
+        at = *arg ? strstr(screen, arg) : NULL;
+        if (!at)
+            script_fail("click target not on screen", line);
+        mouse_x = (int)((at - screen) % 81);
+        mouse_y = (int)((at - screen) / 81);
+    } else if (sscanf(arg, "%d,%d", &mouse_x, &mouse_y) != 2 || mouse_x < 0 || mouse_x > 79 ||
+               mouse_y < 0 || mouse_y > 24) {
+        script_fail("bad mouse cell", line);
+    }
+}
+
+static int raw_event(int poll)
 {
     static const struct {
         const char *name;
@@ -344,11 +779,23 @@ static int key(void)
                  {"left", NAV_LEFT},      {"right", NAV_RIGHT}, {"home", NAV_HOME},
                  {"end", NAV_END},        {"pgup", NAV_PGUP},   {"pgdn", NAV_PGDN},
                  {"enter", 13},           {"esc", 27},          {"bs", 8},
-                 {"tab", 9}};
+                 {"tab", 9},              {"del", NAV_DEL},     {"wheelup", MOUSE_WHEEL_UP},
+                 {"wheeldown", MOUSE_WHEEL_DOWN}};
+    static const char alt_letters[] = "QWERTYUIOP\0\0\0\0ASDFGHJKL\0\0\0\0\0ZXCVBNM";
     char line[256], screen[2026];
     unsigned i;
 
+    /* Progress polling never consumes script lines: scripted runs finish
+       every operation, as an unattended keyboard would. */
+    if (poll)
+        return 0;
     for (;;) {
+        if (queued_event) {
+            int k = queued_event;
+
+            queued_event = 0;
+            return k;
+        }
         if (pending_at < pending_len)
             return (unsigned char)pending[pending_at++];
         if (!fgets(line, sizeof(line), script)) {
@@ -375,6 +822,33 @@ static int key(void)
         }
         if (!strncmp(line, "key:", 4))
             return (unsigned char)line[4];
+        if (!strncmp(line, "alt:", 4)) {
+            const char *at =
+                line[4] ? (const char *)memchr(alt_letters, line[4] & ~32, sizeof(alt_letters) - 1)
+                        : NULL;
+
+            if (!at)
+                script_fail("unknown Alt letter", line);
+            return 256 + 0x10 + (int)(at - alt_letters);
+        }
+        if (!strncmp(line, "click:", 6) || !strncmp(line, "clickon:", 8)) {
+            script_point(strchr(line, ':') + 1, line[5] == 'o', line);
+            return MOUSE_CLICK;
+        }
+        if (!strncmp(line, "dclick:", 7) || !strncmp(line, "dclickon:", 9)) {
+            /* A real double click is a click followed by a second press. */
+            script_point(strchr(line, ':') + 1, line[6] == 'o', line);
+            queued_event = MOUSE_DCLICK;
+            return MOUSE_CLICK;
+        }
+        if (!strncmp(line, "rclick:", 7)) {
+            script_point(line + 7, 0, line);
+            return MOUSE_RCLICK;
+        }
+        if (!strncmp(line, "move:", 5)) {
+            script_point(line + 5, 0, line);
+            return MOUSE_MOVE;
+        }
         for (i = 0; i < sizeof(names) / sizeof(names[0]); i++)
             if (!strcmp(line, names[i].name))
                 return names[i].code;
@@ -382,6 +856,60 @@ static int key(void)
     }
 }
 #endif
+
+static int last_click_hot;
+static unsigned long click_window;
+
+/* Identifies the window on screen: its key bar and its Esc controls differ
+   between every window, but not when a list or map changes selection. */
+static unsigned long window_signature(void)
+{
+    unsigned long sum = 0;
+    unsigned i;
+
+    for (i = 0; i < hot_count; i++)
+        if (hots[i].y == 24 || hots[i].code == 27)
+            sum = sum * 31 + (unsigned long)(hots[i].x * 25 + hots[i].y) * 0x10000UL +
+                  (unsigned long)hots[i].code;
+    return sum;
+}
+
+/* The next input event. Clicks on a hot spot become its code. The second
+   press of a double click is dropped when the first one already acted or
+   opened another window, so it never lands in a window the user has not
+   seen yet. */
+static int key(void)
+{
+    for (;;) {
+        int k = raw_event(0), spot;
+
+        if (k == MOUSE_WHEEL_UP)
+            return NAV_UP;
+        if (k == MOUSE_WHEEL_DOWN)
+            return NAV_DOWN;
+        if (k == MOUSE_CLICK || k == MOUSE_DCLICK) {
+            int repeat = k == MOUSE_DCLICK && (last_click_hot || click_window != window_signature());
+
+            spot = hot_at(mouse_x, mouse_y);
+            last_click_hot = spot != 0;
+            click_window = window_signature();
+            if (repeat)
+                continue;
+            if (spot)
+                return spot;
+        }
+        return k;
+    }
+}
+
+/* Non-blocking: Esc, or a click on the progress bar's Esc control. */
+static int cancel_requested(void)
+{
+    int k = raw_event(1);
+
+    return k == 27 ||
+           ((k == MOUSE_CLICK || k == MOUSE_DCLICK) && hot_at(mouse_x, mouse_y) == 27);
+}
 
 static void number(int x, int y, const char *label, dt_u32 n, unsigned color)
 {
@@ -394,6 +922,7 @@ static void number(int x, int y, const char *label, dt_u32 n, unsigned color)
 static void draw_map(void)
 {
     unsigned i;
+    int x;
     char s[100];
     dt_u32 first, count, used = 0, free_count = 0, bad = 0, unreadable = 0, done = 0;
 
@@ -445,18 +974,40 @@ static void draw_map(void)
            ui.map.surface ? "Pending" : "Unknown",
            ui.map.surface ? ui.map.count - done : unreadable,
            RED);
-    if (ui.map.surface) {
-        text(2, 17, CYAN, "\376 Read OK");
-        text(18, 17, RED, "! Read error");
-        text(36, 17, MUTED, ". Pending");
-    } else {
-        text(2, 17, GREEN, "\372 Free");
-        text(12, 17, CYAN, "\376 Used  \261 Mixed");
-        text(32, 17, AMBER, "X Bad");
-        text(42, 17, RED, "! Error");
-        text(54, 17, MUTED, ". Pending");
+    /* The legend uses exactly the glyphs and colors drawn in the map. */
+    {
+        static const struct {
+            unsigned glyph, color;
+            const char *label;
+        } allocation[] = {{250, GREEN, "Free"},
+                          {254, CYAN, "Used"},
+                          {177, CYAN, "Mixed"},
+                          {178, CYAN, "Partial"},
+                          {'X', AMBER, "Bad"},
+                          {'!', RED, "Error"},
+                          {250, MUTED, "Pending"}},
+          surface[] = {{254, CYAN, "Read OK"},
+                       {177, CYAN, "Mixed"},
+                       {178, CYAN, "Partial"},
+                       {'X', AMBER, "Bad"},
+                       {'!', RED, "Read error"},
+                       {250, MUTED, "Pending"}};
+        unsigned n = ui.map.surface ? sizeof(surface) / sizeof(surface[0])
+                                    : sizeof(allocation) / sizeof(allocation[0]);
+
+        x = 2;
+        for (i = 0; i < n; i++) {
+            unsigned glyph = ui.map.surface ? surface[i].glyph : allocation[i].glyph;
+            unsigned color = ui.map.surface ? surface[i].color : allocation[i].color;
+            const char *label = ui.map.surface ? surface[i].label : allocation[i].label;
+
+            cell(x, 17, glyph, color);
+            text(x + 2, 17, color == MUTED ? WORK : color, label);
+            x += (int)strlen(label) + 4;
+        }
+        cell(x, 17, 254, FOCUS);
+        text(x + 2, 17, WORK, "Selected");
     }
-    text(66, 17, BRIGHT, "Focus: light");
     dt_map_range(&ui.map, ui.cell, &first, &count);
     if (count) {
         dt_u32 lba = ui.map.surface ? first : ui.volume.data + (first - 2) * ui.volume.spc;
@@ -477,35 +1028,115 @@ static void draw_map(void)
                 (unsigned long)(ui.volume.start + lba + sectors - 1),
                 size);
         text(2, 20, WORK, s);
-        text(2,
-             21,
-             CYAN,
-             ui.map.surface ? "Enter: details   F5: allocation map   O: owner   T: retest"
-                            : "Enter: details   +: zoom   -: whole volume   O: owner   T: retest");
+        x = hint(2, 21, CYAN, "Enter: details", 13);
+        if (ui.map.surface) {
+            x = hint(x, 21, CYAN, "F5: allocation map", KEY_F1 + 4);
+        } else {
+            x = hint(x, 21, CYAN, "+: zoom", '+');
+            x = hint(x, 21, CYAN, "-: whole volume", '-');
+        }
+        x = hint(x, 21, CYAN, "O: owner", 'o');
+        hint(x, 21, CYAN, "T: retest", 't');
+    }
+}
+
+/* Menu bar: labels, columns and the Alt+letter accelerator of each menu. */
+#define MENU_COUNT 6
+static const char *menu_labels[MENU_COUNT] = {"Disk", "Diagnose", "View", "Reports", "Fix", "Help"};
+static const int menu_x[MENU_COUNT] = {1, 9, 21, 29, 40, 47};
+static const unsigned menu_hotkey[MENU_COUNT] = {0, 2, 0, 0, 0, 0};
+static const int menu_alt[MENU_COUNT] = {ALT_D, ALT_A, ALT_V, ALT_R, ALT_F, ALT_H};
+
+static void draw_menu_bar(int open)
+{
+    unsigned i;
+
+    fill(0, 1, 80, ' ', CHROME);
+    for (i = 0; i < MENU_COUNT; i++) {
+        int x = menu_x[i], w = (int)strlen(menu_labels[i]) + 2;
+        unsigned attr = (int)i == open ? FOCUS : CHROME;
+
+        fill(x, 1, w, ' ', attr);
+        text(x + 1, 1, attr, menu_labels[i]);
+        cell(x + 1 + (int)menu_hotkey[i],
+             1,
+             (unsigned char)menu_labels[i][menu_hotkey[i]],
+             (int)i == open ? FOCUS : HOTKEY);
+        hot(x, 1, w, MENU_TAB + (int)i);
+    }
+    text(62, 1, HOTKEY, "F10");
+    text(66, 1, CHROME, "Menu");
+    hot(62, 1, 8, KEY_F10);
+    text(72, 1, HOTKEY, "F1");
+    text(75, 1, CHROME, "Help");
+    hot(72, 1, 7, KEY_F1);
+}
+
+/* Make a status line fit width cells: tighten "  |  " separators and double
+   blanks first (large disks have 10-digit LBAs), then cut what remains. */
+static void fit(char *line, size_t width)
+{
+    char *at;
+
+    while (strlen(line) > width && (at = strstr(line, "  |  ")) != NULL)
+        memmove(at + 1, at + 2, strlen(at + 2) + 1), memmove(at + 3, at + 4, strlen(at + 4) + 1);
+    while (strlen(line) > width && (at = strstr(line, "  ")) != NULL)
+        memmove(at, at + 1, strlen(at));
+    line[width] = strlen(line) > width ? 0 : line[width];
+}
+
+/* The source name in at most width cells; long paths lose their start so
+   the file name stays visible. */
+static void source_line(int x, int y, unsigned attr, unsigned width)
+{
+    size_t n = strlen(ui.source);
+
+    if (n <= width) {
+        text(x, y, attr, ui.source);
+    } else {
+        text(x, y, attr == CHROME ? CHROME : MUTED, "...");
+        text(x + 3, y, attr, ui.source + n - (width - 3));
     }
 }
 
 static void draw_workspace(void)
 {
+    static const KeyHint keys[] = {{"F2", "Vol", KEY_F1 + 1},
+                                   {"F3", "Check", KEY_F1 + 2},
+                                   {"F4", "Surface", KEY_F1 + 3},
+                                   {"F5", "Map", KEY_F1 + 4},
+                                   {"F6", "Find", KEY_F1 + 5},
+                                   {"F7", "Save", KEY_F1 + 6},
+                                   {"F8", "Bytes", KEY_F8},
+                                   {"F9", "Fix", KEY_F1 + 8},
+                                   {"Esc", "Exit", 27},
+                                   {NULL, NULL, 0}},
+                          busy_keys[] = {{"Esc", "Cancel", 27}, {NULL, NULL, 0}};
+    static const int key_actions[] = {
+        VOLUMES, CHECK, SURFACE, ALLOCATION, FINDINGS, SAVE_REPORT, SECTOR_VIEW, AUTOFIX, 0};
     unsigned i, percent;
+    int write_mode = !ui.candidates && ui.disk.write && ui.opened;
     char s[160];
 
     for (i = 0; i < 2000; i++)
         canvas[i] = (WORK << 8) | ' ';
+    hot_count = 0;
     fill(0, 0, 80, ' ', TITLE);
     text(2, 0, TITLE, "\004 MagicDisk");
-    text(24, 0, TITLE, "DISK DIAGNOSTICS & RECOVERY");
-    text(65, 0, TITLE, !ui.candidates && ui.disk.write ? "WRITE MODE 0.3" : "READ ONLY  0.3");
-    fill(0, 1, 80, ' ', CHROME);
-    text(2, 1, CHROME, "Disk    Diagnose    View    Reports    Help    Fix");
-    text(62, 1, CHROME, "F10 Menu  F1 Help");
-    text(2, 3, BRIGHT, ui.opened ? ui.source : "Welcome to MagicDisk");
+    text(27, 0, TITLE, "DISK DIAGNOSTICS & RECOVERY");
+    text(write_mode ? 61 : 62, 0, write_mode ? DANGER : SAFE, write_mode ? " WRITE MODE " : " READ ONLY ");
+    text(75, 0, TITLE, "0.3");
+    draw_menu_bar(-1);
+    if (!ui.opened)
+        text(2, 3, BRIGHT, "Welcome to MagicDisk");
+    else
+        source_line(2, 3, BRIGHT, 76);
     if (ui.mounted) {
         char size[32];
 
         dt_format_sectors(ui.volume.total, size, sizeof(size));
         sprintf(s,
-                "Volume %u/%u  FAT%u  %s  %u sec/cluster  LBA %lu",
+                "Volume %u/%u  |  FAT%u  |  %s  |  %u sec/cluster  |  LBA %lu",
                 ui.selected + 1,
                 ui.count,
                 ui.volume.bits,
@@ -516,23 +1147,38 @@ static void draw_workspace(void)
         draw_map();
     } else {
         box(6, 6, 68, 14, " MAGICDISK WORKSPACE ");
-        text(10, 9, BRIGHT, "Know your disk. See every region. Review every finding.");
-        text(10, 12, CYAN, "Disk > Open image       Inspect a floppy or disk image");
-        text(10, 14, CYAN, "Disk > BIOS device      Select a hard disk or floppy");
-        text(10, 17, WORK, "F10 opens menus. Marker changes require review.");
+        text(10, 8, BRIGHT, "Know your disk. See every region. Review every finding.");
+        text(10, 10, WORK, "Choose a source to inspect. Nothing is written until you");
+        text(10, 11, WORK, "review a change and type its confirmation word.");
+        text(10, 13, CYAN, "Disk > Open image...");
+        text(34, 13, WORK, "Inspect a floppy or disk image");
+        hot(10, 13, 62, COMMAND + OPEN_IMAGE);
+        text(10, 14, CYAN, "Disk > BIOS device...");
+        text(34, 14, WORK, "Select a hard disk or floppy");
+        hot(10, 14, 62, COMMAND + OPEN_BIOS);
+        text(10, 15, CYAN, "Disk > DOS volume...");
+        text(34, 15, WORK, "Open a mounted drive letter");
+        hot(10, 15, 62, COMMAND + OPEN_DOS);
+        text(10, 17, MUTED, "F10 or Alt+letter opens menus. Click a source above to start.");
     }
     if (ui.busy) {
         percent = ui.total ? (unsigned)((dt_u64)ui.done * 100 / ui.total) : 0;
         if (percent > 100)
             percent = 100;
-        text(2, 22, CYAN, ui.phase);
+        sprintf(s, "%.19s", ui.phase);
+        text(2, 22, CYAN, s);
         fill(23, 22, 44, 176, MUTED);
         fill(23, 22, (int)(percent * 44 / 100), 219, CYAN);
-        sprintf(s, ui.busy == 2 ? "%3u%% Wait" : "%3u%% Esc", percent);
-        text(69, 22, BRIGHT, s);
+        sprintf(s, "%3u%%", percent);
+        text(68, 22, BRIGHT, s);
+        if (ui.busy == 2) {
+            text(73, 22, MUTED, "Wait");
+        } else {
+            button(72, 22, "Esc", 27, 0);
+        }
     } else if (ui.surfaced) {
         sprintf(s,
-                "%s | %lu/%lu read | %lu failed",
+                "%s  |  %lu/%lu read  |  %lu failed",
                 ui.surface_count == ui.volume.total
                     ? (ui.surface_complete ? "SURFACE COMPLETE" : "SURFACE INCOMPLETE")
                     : (ui.surface_complete ? "RANGE COMPLETE" : "RANGE INCOMPLETE"),
@@ -568,13 +1214,12 @@ static void draw_workspace(void)
     }
     fill(0, 23, 80, ' ', CHROME);
     text(1, 23, CHROME, ui.status);
-    fill(0, 24, 80, ' ', TITLE);
-    text(1,
-         24,
-         TITLE,
-         ui.busy == 2
-             ? "Transaction in progress - cancellation disabled until completion"
-             : "F2 Vol F3 Check F4 Surface F5 Map F6 Find F7 Save F8 Bytes F10 Menu Esc Exit");
+    if (ui.busy == 2) {
+        fill(0, 24, 80, ' ', TITLE);
+        text(1, 24, TITLE, "Transaction in progress - cancellation disabled until completion");
+    } else {
+        keybar_ex(ui.busy ? busy_keys : keys, ui.busy ? NULL : key_actions);
+    }
 }
 
 /* Compose and present the bare workspace.  Overlay screens must call
@@ -586,47 +1231,159 @@ static void draw(void)
     flush();
 }
 
-static int modal(const char *title, const char **lines, unsigned count)
+/* A centered message window sized to its text. With a cancel label it asks
+   a question (Enter accepts, Esc declines); without one it only informs.
+   Returns 1 when the default button was chosen. */
+static int modal_ex(const char *title, const char **lines, unsigned count, const char *ok,
+                    const char *cancel)
 {
+    KeyHint keys[3];
     unsigned i;
-    draw_workspace();
-    box(7, 5, 66, 15, title);
-    for (i = 0; i < count && i < 10; i++)
-        text(10, 7 + i, i == 0 ? BRIGHT : WORK, lines[i]);
-    text(25, 18, FOCUS, "  Enter / Esc to close  ");
-    flush();
-    while (1) {
-        int k = key();
-        if (k == 13 || k == 27)
-            return k == 13;
+    int w = (int)strlen(title) + 6, h, x, y, bw;
+
+    if (count > 10)
+        count = 10;
+    for (i = 0; i < count; i++)
+        if ((int)strlen(lines[i]) + 6 > w)
+            w = (int)strlen(lines[i]) + 6;
+    bw = (int)strlen(ok) + 4 + (cancel ? (int)strlen(cancel) + 6 : 0);
+    if (bw + 6 > w)
+        w = bw + 6;
+    if (w < 46)
+        w = 46;
+    if (w > 78)
+        w = 78;
+    h = (int)count + 6;
+    x = (80 - w) / 2;
+    y = h >= 18 ? 3 : (23 - h) / 2;
+    keys[0].key = "Enter";
+    keys[0].label = ok;
+    keys[0].code = 13;
+    keys[1].key = cancel ? "Esc" : NULL;
+    keys[1].label = cancel;
+    keys[1].code = 27;
+    keys[2].key = NULL;
+    for (;;) {
+        int k, bx;
+
+        draw_workspace();
+        dialog(x, y, w, h, title);
+        for (i = 0; i < count; i++) {
+            char line[80];
+
+            sprintf(line, "%.*s", w - 6, lines[i]);
+            text(x + 3, y + 2 + (int)i, i == 0 ? BRIGHT : WORK, line);
+        }
+        bx = x + (w - bw) / 2;
+        bx += button(bx, y + h - 2, ok, 13, 1) + 2;
+        if (cancel)
+            button(bx, y + h - 2, cancel, 27, 0);
+        keybar(keys);
+        flush();
+        k = key();
+        if (k == 13)
+            return 1;
+        if (k == 27)
+            return 0;
     }
 }
 
-static int prompt(const char *title, char *out, unsigned capacity)
+static int modal(const char *title, const char **lines, unsigned count)
 {
-    unsigned n = 0;
-    out[0] = 0;
+    return modal_ex(title, lines, count, "Continue", "Cancel");
+}
+
+static void info(const char *title, const char **lines, unsigned count)
+{
+    modal_ex(title, lines, count, "OK", NULL);
+}
+
+/* One-line text entry. A preset value starts selected, so typing replaces
+   it; arrows, Home, End, Del and Backspace edit, and a click places the
+   cursor. Returns 1 with non-empty text when accepted. */
+static int prompt_value(const char *title, char *out, unsigned capacity, const char *preset)
+{
+    static const KeyHint keys[] = {
+        {"Enter", "OK", 13}, {"Esc", "Cancel", 27}, {"\033\032", "Move", 0}, {NULL, NULL, 0}};
+    const int fx = 8, fy = 11, fw = 64;
+    char shown[65];
+    unsigned n, pos, view = 0;
+    int selected;
+
+    sprintf(out, "%.*s", (int)capacity - 1, preset);
+    n = pos = (unsigned)strlen(out);
+    selected = n != 0;
     for (;;) {
-        int k;
+        int k, bx;
+
+        if (pos < view)
+            view = pos;
+        if (pos >= view + (unsigned)fw)
+            view = pos - (unsigned)fw + 1;
         draw_workspace();
-        box(5, 8, 70, 8, title);
-        text(8, 10, WORK, "Enter a path or value. Esc cancels.");
-        fill(8, 12, 64, ' ', FOCUS);
-        text(8, 12, FOCUS, out + (n > 62 ? n - 62 : 0));
-        cell(8 + (n > 62 ? 62 : n), 12, '_', FOCUS);
+        dialog(5, 7, 70, 9, title);
+        text(8, 9, WORK, "Enter a path or value. Esc cancels.");
+        fill(fx - 1, fy, fw + 2, ' ', FOCUS);
+        sprintf(shown, "%.*s", fw, out + view);
+        text(fx, fy, selected ? BUTTON : FOCUS, shown);
+        if (!selected)
+            cell(fx + (int)(pos - view), fy, pos < n ? (unsigned char)out[pos] : ' ', BUTTON);
+        if (view)
+            cell(fx - 1, fy, 17, FOCUS);
+        if (n - view > (unsigned)fw)
+            cell(fx + fw, fy, 16, FOCUS);
+        hot_cover(fx - 1, fy, fw + 2, 1);
+        bx = 40 - 13;
+        bx += button(bx, 13, "OK", 13, 1) + 2;
+        button(bx, 13, "Cancel", 27, 0);
+        keybar(keys);
         flush();
         k = key();
         if (k == 27)
             return 0;
         if (k == 13)
             return n != 0;
-        if (k == 8 && n)
-            out[--n] = 0;
-        else if (k >= 32 && k <= 126 && n + 1 < capacity) {
-            out[n++] = (char)k;
-            out[n] = 0;
+        if ((k == MOUSE_CLICK || k == MOUSE_DCLICK) && mouse_y == fy && mouse_x >= fx - 1 &&
+            mouse_x <= fx + fw) {
+            pos = view + (unsigned)(mouse_x > fx ? mouse_x - fx : 0);
+            if (pos > n)
+                pos = n;
+            selected = 0;
+            continue;
+        }
+        if (selected && (k == 8 || k == NAV_DEL || (k >= 32 && k <= 126))) {
+            n = pos = 0;
+            out[0] = 0;
+        }
+        if (k == NAV_LEFT || k == NAV_RIGHT || k == NAV_HOME || k == NAV_END || k == 8 ||
+            k == NAV_DEL || (k >= 32 && k <= 126))
+            selected = 0;
+        if (k == NAV_LEFT && pos)
+            pos--;
+        else if (k == NAV_RIGHT && pos < n)
+            pos++;
+        else if (k == NAV_HOME)
+            pos = 0;
+        else if (k == NAV_END)
+            pos = n;
+        else if (k == 8 && pos) {
+            memmove(out + pos - 1, out + pos, n - pos + 1);
+            pos--;
+            n--;
+        } else if (k == NAV_DEL && pos < n) {
+            memmove(out + pos, out + pos + 1, n - pos);
+            n--;
+        } else if (k >= 32 && k <= 126 && n + 1 < capacity) {
+            memmove(out + pos + 1, out + pos, n - pos + 1);
+            out[pos++] = (char)k;
+            n++;
         }
     }
+}
+
+static int prompt(const char *title, char *out, unsigned capacity)
+{
+    return prompt_value(title, out, capacity, "");
 }
 
 static int progress(void *ctx, const char *phase, dt_u32 done, dt_u32 total)
@@ -634,7 +1391,7 @@ static int progress(void *ctx, const char *phase, dt_u32 done, dt_u32 total)
     clock_t now = clock();
     int changed = strcmp(ui.phase, phase);
     (void)ctx;
-    if (kbhit() && key() == 27)
+    if (cancel_requested())
         return 0;
     ui.done = done;
     ui.total = total;
@@ -858,6 +1615,55 @@ static int open_disk(const char *path, int bios, unsigned drive)
     return 1;
 }
 
+/* Mouse support shared by every list: a click selects the row under the
+   pointer, a double click on the selected row activates it (Enter).
+   Returns the key to process: k unchanged, MOUSE_OPEN, or 0 when consumed. */
+static int list_mouse(int k, int x, int y, int w, unsigned rows, unsigned height, unsigned top,
+                      unsigned count, unsigned *selected)
+{
+    unsigned item;
+
+    if ((k != MOUSE_CLICK && k != MOUSE_DCLICK) || mouse_x < x || mouse_x >= x + w || mouse_y < y ||
+        mouse_y >= y + (int)(rows * height))
+        return k;
+    item = top + (unsigned)(mouse_y - y) / height;
+    if (item >= count)
+        return 0;
+    if (k == MOUSE_DCLICK && item == *selected)
+        return MOUSE_OPEN;
+    *selected = item;
+    return 0;
+}
+
+/* Keyboard list movement shared by every list; returns 1 when handled. */
+static int list_keys(int k, unsigned page, unsigned count, unsigned *selected)
+{
+    if (!count)
+        return 0;
+    if (k == NAV_UP && *selected)
+        --*selected;
+    else if (k == NAV_DOWN && *selected + 1 < count)
+        ++*selected;
+    else if (k == NAV_PGUP)
+        *selected = *selected > page ? *selected - page : 0;
+    else if (k == NAV_PGDN)
+        *selected = *selected + page < count ? *selected + page : count - 1;
+    else if (k == NAV_HOME)
+        *selected = 0;
+    else if (k == NAV_END)
+        *selected = count - 1;
+    else
+        return 0;
+    return 1;
+}
+
+static const KeyHint list_keybar[] = {{"Enter", "Open", 13},
+                                      {"Esc", "Cancel", 27},
+                                      {"\030\031", "Select", 0},
+                                      {"PgUp/PgDn", "Page", 0},
+                                      {"Home/End", "First/last", 0},
+                                      {NULL, NULL, 0}};
+
 static void select_volume(void)
 {
     unsigned selected = ui.selected, top = 0, i;
@@ -871,7 +1677,11 @@ static void select_volume(void)
         if (selected >= top + 10)
             top = selected - 9;
         draw_workspace();
-        box(5, 5, 70, 15, ui.candidates ? " DISCOVERED VOLUMES (READ ONLY) " : " SELECT VOLUME ");
+        dialog(5, 5, 70, 15, ui.candidates ? " DISCOVERED VOLUMES (READ ONLY) " : " SELECT VOLUME ");
+        scroll_marks(72, 5, 19, top != 0, top + 10 < ui.count);
+        hint(8, 18, CYAN, "Enter: open selected volume", 13);
+        hint(39, 18, CYAN, "Esc: keep current volume", 27);
+        keybar(list_keybar);
         text(8, 7, CYAN, " #  Type    Start LBA      Sectors      Filesystem");
         for (i = top; i < ui.count && i < top + 10; i++) {
             DtVolume v;
@@ -894,13 +1704,11 @@ static void select_volume(void)
             text(8, 8 + i - top, i == selected ? FOCUS : WORK, s);
         }
         flush();
-        k = key();
+        k = list_mouse(key(), 7, 8, 66, 10, 1, top, ui.count, &selected);
+        k = k == MOUSE_OPEN ? 13 : k;
         if (k == 27)
             return;
-        if (k == NAV_UP && selected)
-            selected--;
-        if (k == NAV_DOWN && selected + 1 < ui.count)
-            selected++;
+        list_keys(k, 10, ui.count, &selected);
         if (k == 13) {
             ui.selected = selected;
             mount_selected();
@@ -974,15 +1782,17 @@ static void search_volumes(void)
         if (selected >= top + 10)
             top = selected - 9;
         draw_workspace();
-        box(3, 4, 74, 19, " FOUND FAT VOLUMES - READ ONLY ");
+        dialog(3, 4, 74, 19, " FOUND FAT VOLUMES - READ ONLY ");
         sprintf(line,
                 "%s: %u candidates. Contents may overlap or be stale.",
                 complete ? "Search complete" : "Search incomplete",
                 list.count);
         text(5, 6, complete ? CYAN : AMBER, line);
-        cell(73, 4, top ? '^' : 196, CYAN);
-        cell(73, 22, top + 10 < list.count ? 'v' : 196, CYAN);
-        text(5, 7, WORK, "Enter: inspect  Esc: back  Arrows/PgUp/PgDn/Home/End: select");
+        scroll_marks(73, 4, 22, top != 0, top + 10 < list.count);
+        hint(5, 7, WORK, "Enter: inspect", 13);
+        hint(21, 7, WORK, "Esc: back", 27);
+        text(32, 7, WORK, "Arrows/PgUp/PgDn/Home/End: select");
+        keybar(list_keybar);
         text(5, 8, CYAN, " #   FAT      Start LBA        Sectors       Boot source");
         for (i = top; i < list.count && i < top + 10; i++) {
             sprintf(line,
@@ -998,23 +1808,13 @@ static void search_volumes(void)
         text(5, 20, WORK, "Inspect and export files before considering partition recovery.");
         text(5, 21, WORK, "This search does not change the partition table or volume data.");
         flush();
-        k = key();
+        k = list_mouse(key(), 5, 9, 70, 10, 1, top, list.count, &selected);
+        k = k == MOUSE_OPEN ? 13 : k;
         if (k == 27) {
             strcpy(ui.status, "Volume search dismissed; current selection unchanged.");
             return;
         }
-        if (k == NAV_UP && selected)
-            selected--;
-        if (k == NAV_DOWN && selected + 1 < list.count)
-            selected++;
-        if (k == NAV_PGUP)
-            selected = selected > 10 ? selected - 10 : 0;
-        if (k == NAV_PGDN)
-            selected = selected + 10 < list.count ? selected + 10 : list.count - 1;
-        if (k == NAV_HOME)
-            selected = 0;
-        if (k == NAV_END)
-            selected = list.count - 1;
+        list_keys(k, 10, list.count, &selected);
         if (k == 13) {
             memcpy(ui.partitions, list.partitions, sizeof(ui.partitions));
             memcpy(ui.candidate_boot, list.boot, sizeof(ui.candidate_boot));
@@ -1050,7 +1850,9 @@ static void select_device(void)
         if (selected >= top + 9)
             top = selected - 8;
         draw_workspace();
-        box(5, 4, 70, 17, " SELECT BIOS DEVICE ");
+        dialog(5, 4, 70, 17, " SELECT BIOS DEVICE ");
+        scroll_marks(72, 4, 20, top != 0, top + 9 < count + 1);
+        keybar(list_keybar);
         text(8, 6, CYAN, "BIOS   Device");
         for (i = top; i <= count && i < top + 9; i++) {
             unsigned attr = i == selected ? FOCUS : WORK;
@@ -1066,24 +1868,20 @@ static void select_device(void)
                         drives[i] < 128 ? drives[i] + 1 : drives[i] - 127);
             text(8, 8 + i - top, attr, s);
         }
-        text(8, 18, CYAN, "Up/Down select | Enter opens | Esc cancels");
+        text(8, 18, CYAN, "Up/Down: select");
+        hint(25, 18, CYAN, "Enter: open", 13);
+        hint(39, 18, CYAN, "Esc: cancel", 27);
         text(8,
              19,
              MUTED,
              count ? "BIOS-reported devices. Media is checked when opened."
                    : "No devices reported. Try a known BIOS number manually.");
         flush();
-        k = key();
+        k = list_mouse(key(), 7, 8, 66, 9, 1, top, count + 1, &selected);
+        k = k == MOUSE_OPEN ? 13 : k;
         if (k == 27)
             return;
-        if (k == NAV_UP && selected)
-            selected--;
-        if (k == NAV_DOWN && selected < count)
-            selected++;
-        if (k == NAV_HOME)
-            selected = 0;
-        if (k == NAV_END)
-            selected = count;
+        list_keys(k, 9, count + 1, &selected);
         if (k != 13)
             continue;
         if (selected < count) {
@@ -1140,6 +1938,13 @@ static int finding_marker_action(const Finding *finding, dt_u32 *sector)
     return value == bad ? -1 : 1;
 }
 
+static const KeyHint findings_keys[] = {{"Esc", "Close", 27},
+                                        {"\030\031", "Browse", 0},
+                                        {"PgUp/PgDn", "Page", 0},
+                                        {"\033\032", "Scroll text", 0},
+                                        {"Double-click", "Open sector", 0},
+                                        {NULL, NULL, 0}};
+
 static void findings(void)
 {
     unsigned top = 0, selected = 0, i, horizontal = 0;
@@ -1149,7 +1954,7 @@ static void findings(void)
         dt_u32 sector, marker_sector = 0;
 
         draw_workspace();
-        box(2,
+        dialog(2,
             4,
             76,
             18,
@@ -1170,6 +1975,9 @@ static void findings(void)
                                : " INSPECTION FINDINGS ");
         sprintf(s, "Stored: %u  Omitted: %u  Arrows: browse  Esc: close", ui.log_count, ui.omitted);
         text(4, 5, CYAN, s);
+        hot(4 + (int)strlen(s) - 10, 5, 10, 27);
+        scroll_marks(75, 4, 21, top != 0, top + 6 < ui.log_count);
+        keybar(findings_keys);
         if (!ui.log_count && !ui.scanned && !ui.retested && !ui.preview && !ui.surfaced)
             text(5, 9, WORK, "Run Diagnose > Filesystem check to collect findings.");
         else if (!ui.log_count)
@@ -1192,6 +2000,10 @@ static void findings(void)
                 sprintf(s, "Disk sector %lu  |  Read failed", (unsigned long)f->where);
             else
                 sprintf(s, "%s  |  Location/count: %lu", f->code, (unsigned long)f->where);
+            if (i == selected) {
+                fill(3, 7 + (int)(i - top) * 2, 73, ' ', FOCUS);
+                fill(3, 8 + (int)(i - top) * 2, 73, ' ', FOCUS);
+            }
             text(4,
                  7 + (i - top) * 2,
                  i == selected                      ? FOCUS
@@ -1199,24 +2011,37 @@ static void findings(void)
                                                     : AMBER,
                  s);
             dt_display_utf8(f->message, s, 71, horizontal);
-            text(4, 8 + (i - top) * 2, WORK, s);
+            text(4, 8 + (i - top) * 2, i == selected ? FOCUS : WORK, s);
         }
         if (selected < ui.log_count)
             marker = finding_marker_action(&ui.log[selected], &marker_sector);
         if (marker)
-            text(4, 19, CYAN, "R: find and export the regular file owning this sector");
+            hint(4, 19, CYAN, "R: find and export the regular file owning this sector", 'r');
         else if (selected < ui.log_count && finding_repair(ui.log[selected].code, 0))
-            text(4, 19, CYAN, "P: review volume repair for this type of finding");
-        text(4,
-             20,
-             CYAN,
-             marker > 0   ? "F8: inspect sector | M: review marking this cluster bad"
-             : marker < 0 ? "F8: inspect sector | U: retest and review unmarking this cluster"
-             : selected < ui.log_count && finding_sector(&ui.log[selected], &sector)
-                 ? "F8: inspect selected sector (read-only)"
-                 : "Selected finding has no direct sector-viewer location.");
+            hint(4, 19, CYAN, "P: review volume repair for this type of finding", 'p');
+        if (marker) {
+            int x = hint(4, 20, CYAN, "F8: inspect sector", KEY_F8);
+
+            text(x - 3, 20, CYAN, " | ");
+            hint(x,
+                 20,
+                 CYAN,
+                 marker > 0 ? "M: review marking this cluster bad"
+                            : "U: retest and review unmarking this cluster",
+                 marker > 0 ? 'm' : 'u');
+        } else if (selected < ui.log_count && finding_sector(&ui.log[selected], &sector)) {
+            hint(4, 20, CYAN, "F8: inspect selected sector (read-only)", KEY_F8);
+        } else if (ui.log_count) {
+            text(4, 20, MUTED, "Selected finding has no direct sector-viewer location.");
+        }
         flush();
-        k = key();
+        k = list_mouse(key(), 3, 7, 74, 6, 2, top, ui.log_count, &selected);
+        if (k == MOUSE_OPEN) {
+            /* Double click on a finding with a location opens its sector. */
+            if (finding_sector(&ui.log[selected], &sector))
+                sector_viewer(sector);
+            continue;
+        }
         if (k == 27 || k == 13)
             return;
         if ((k == 'p' || k == 'P') && selected < ui.log_count &&
@@ -1399,6 +2224,12 @@ static int owner_visit(void *ctx, const DtFile *file)
     return 1;
 }
 
+static const KeyHint owner_keys[] = {{"Esc", "Return", 27},
+                                     {"R", "Export file", 'r'},
+                                     {"\033\032", "Scroll path", 0},
+                                     {"Home", "Path start", NAV_HOME},
+                                     {NULL, NULL, 0}};
+
 static void owner_view(dt_u32 sector)
 {
     OwnerLookup owner;
@@ -1412,9 +2243,9 @@ static void owner_view(dt_u32 sector)
         sector - ui.volume.start - ui.volume.data >= ui.volume.clusters * ui.volume.spc) {
         const char *lines[] = {
             "This sector is outside the selected volume's data clusters.",
-            "Boot sectors, FATs and fixed root directories have no data-cluster owner."};
+            "Boot sectors, FATs and fixed root directories have no cluster owner."};
 
-        modal(" NOT A DATA CLUSTER ", lines, 2);
+        info(" NOT A DATA CLUSTER ", lines, 2);
         return;
     }
     memset(&owner, 0, sizeof(owner));
@@ -1430,7 +2261,8 @@ static void owner_view(dt_u32 sector)
         int k;
 
         draw_workspace();
-        box(2, 4, 76, 19, " CLUSTER OWNER ");
+        dialog(2, 4, 76, 19, " CLUSTER OWNER ");
+        keybar(owner_keys);
         sprintf(line,
                 "Cluster %lu  |  Selected disk LBA %lu",
                 (unsigned long)owner.target,
@@ -1469,12 +2301,18 @@ static void owner_view(dt_u32 sector)
              !complete       ? "Lookup INCOMPLETE; additional references may be unknown."
              : result.errors ? "Scan findings may affect ownership. Use F3, then F6 to review."
                              : "Catalog complete; no filesystem issues reported.");
-        text(4,
-             21,
-             CYAN,
-             owner.path && !owner.file.directory
-                 ? "R: export file   Left/Right: scroll path   Home: start   Esc: return"
-                 : "Left/Right: scroll path   Home: path start   Esc: return");
+        if (owner.path && !owner.file.directory) {
+            int x = hint(4, 21, CYAN, "R: export file", 'r');
+
+            x = hint(x, 21, CYAN, "Left/Right: scroll path", 0);
+            x = hint(x, 21, CYAN, "Home: start", NAV_HOME);
+            hint(x, 21, CYAN, "Esc: return", 27);
+        } else {
+            int x = hint(4, 21, CYAN, "Left/Right: scroll path", 0);
+
+            x = hint(x, 21, CYAN, "Home: path start", NAV_HOME);
+            hint(x, 21, CYAN, "Esc: return", 27);
+        }
         flush();
         k = key();
         if (k == 27 || k == 13)
@@ -1849,9 +2687,10 @@ static void sector_viewer(dt_u32 sector)
             page = cursor / 256;
         }
         draw_workspace();
+        hot_cover(0, 1, 80, 1);
         fill(0, 1, 80, ' ', CHROME);
-        text(2, 1, CHROME, ui.source);
-        box(0, 2, 80, 22, editing ? " SECTOR EDITOR " : " READ-ONLY SECTOR VIEWER ");
+        source_line(2, 1, CHROME, 76);
+        dialog(0, 2, 80, 22, editing ? " SECTOR EDITOR " : " READ-ONLY SECTOR VIEWER ");
         describe_lba(sector, place);
         if (editing)
             sprintf(line,
@@ -1868,6 +2707,7 @@ static void sector_viewer(dt_u32 sector)
                     (unsigned long)(ui.disk.sectors - 1),
                     page + 1,
                     place);
+        fit(line, 76);
         text(3, 3, BRIGHT, line);
         text(3, 4, CYAN, "Off");
         text(8, 4, CYAN, "Hexadecimal bytes");
@@ -1916,7 +2756,12 @@ static void sector_viewer(dt_u32 sector)
         if (*notice) {
             text(3, 21, AMBER, notice);
         } else if (editing) {
-            text(3, 21, CYAN, "Arrows: move  Tab: hex/text  Bksp: undo byte  F2: write  F3: revert");
+            int x = hint(3, 21, CYAN, "Arrows: move", 0) - 1;
+
+            x = hint(x, 21, CYAN, "Tab: hex/text", 9) - 1;
+            x = hint(x, 21, CYAN, "Bksp: undo byte", 8) - 1;
+            x = hint(x, 21, CYAN, "F2: write", KEY_F1 + 1) - 1;
+            hint(x, 21, CYAN, "F3: revert", KEY_F1 + 2);
         } else if (marked) {
             dt_u32 first_cluster = lba_cluster(low, NULL), last_cluster = lba_cluster(high, NULL);
 
@@ -1934,15 +2779,37 @@ static void sector_viewer(dt_u32 sector)
                         (unsigned long)low,
                         (unsigned long)high,
                         (unsigned long)(high - low + 1));
-            text(3, 21, BRIGHT, line);
+            if (strlen(line) > 76) {
+                /* Huge LBAs: keep the range, drop the inline hint. */
+                line[strlen(line) - 14] = 0;
+                fit(line, 76);
+                text(3, 21, BRIGHT, line);
+            } else {
+                text(3, 21, BRIGHT, line);
+                hot(3 + (int)strlen(line) - 12, 21, 12, ' ');
+            }
         } else {
-            text(3, 21, CYAN, "Left/Right: page  PgUp/PgDn: sector  Home/End  G: LBA  K: cluster");
+            int x = hint(3, 21, CYAN, "Left/Right: page", 0) - 1;
+
+            x = hint(x, 21, CYAN, "PgUp/PgDn: sector", 0) - 1;
+            x = hint(x, 21, CYAN, "Home/End", 0) - 1;
+            x = hint(x, 21, CYAN, "G: LBA", 'g') - 1;
+            hint(x, 21, CYAN, "K: cluster", 'k');
         }
-        text(3,
-             22,
-             CYAN,
-             editing ? "Type hex digits, or text after Tab. Esc leaves edit mode."
-                     : "Space: mark  C: cluster  X: export  I: import  E: edit  R  O  Esc");
+        if (editing) {
+            text(3, 22, CYAN, "Type hex digits, or text after Tab.");
+            hint(39, 22, CYAN, "Esc: leave edit mode", 27);
+        } else {
+            int x = hint(3, 22, CYAN, "Space: mark", ' ') - 1;
+
+            x = hint(x, 22, CYAN, "C: cluster", 'c') - 1;
+            x = hint(x, 22, CYAN, "X: export", 'x') - 1;
+            x = hint(x, 22, CYAN, "I: import", 'i') - 1;
+            x = hint(x, 22, CYAN, "E: edit", 'e') - 1;
+            x = hint(x, 22, CYAN, "R: reread", 'r') - 1;
+            hint(x, 22, CYAN, "O: owner", 'o');
+        }
+        hot_cover(0, 24, 80, 1);
         fill(0, 24, 80, ' ', TITLE);
         text(1,
              24,
@@ -1951,7 +2818,35 @@ static void sector_viewer(dt_u32 sector)
                      : "Read-only view. Writes need E or I, a review, typed WRITE and a journal.");
         flush();
         k = key();
+        if (k == MOUSE_MOVE || k == MOUSE_RCLICK)
+            continue;
         notice[0] = 0;
+        if ((k == MOUSE_CLICK || k == MOUSE_DCLICK) && mouse_y >= 5 && mouse_y < 21) {
+            /* A click on a byte places the edit cursor (hex or text side);
+               outside edit mode a double click on a byte starts editing it. */
+            unsigned at = page * 256 + (unsigned)(mouse_y - 5) * 16, side = 2;
+
+            if (mouse_x >= 8 && mouse_x < 8 + 48 && (mouse_x - 8) % 3 != 2) {
+                at += (unsigned)(mouse_x - 8) / 3;
+                side = 0;
+            } else if (mouse_x >= 58 && mouse_x < 74) {
+                at += (unsigned)(mouse_x - 58);
+                side = 1;
+            }
+            if (side < 2 && editing) {
+                cursor = at;
+                ascii = (int)side;
+                nibble = 0;
+            } else if (side < 2 && k == MOUSE_DCLICK && readable) {
+                editing = 1;
+                marked = 0;
+                ascii = (int)side;
+                nibble = 0;
+                cursor = at;
+                reload = 1;
+            }
+            continue;
+        }
         if (editing) {
             int digit = ascii ? -1 : hex_digit(k);
 
@@ -1960,7 +2855,7 @@ static void sector_viewer(dt_u32 sector)
                     const char *lines[] = {"The edited bytes have not been written.",
                                            "Enter discards them. Esc keeps editing."};
 
-                    if (!modal(" DISCARD SECTOR EDITS ", lines, 2))
+                    if (!modal_ex(" DISCARD SECTOR EDITS ", lines, 2, "Discard edits", "Keep editing"))
                         continue;
                 }
                 memcpy(edit, bytes, sizeof(edit));
@@ -2041,6 +2936,24 @@ static void sector_viewer(dt_u32 sector)
             page = 0;
         else if (k == NAV_RIGHT)
             page = 1;
+        else if (k == NAV_UP && (page || sector)) {
+            /* Up/Down (and the wheel) scroll half-sector pages continuously. */
+            if (page) {
+                page = 0;
+            } else {
+                sector--;
+                page = 1;
+                reload = 1;
+            }
+        } else if (k == NAV_DOWN && (!page || sector + 1 < ui.disk.sectors)) {
+            if (!page) {
+                page = 1;
+            } else {
+                sector++;
+                page = 0;
+                reload = 1;
+            }
+        }
         else if ((k == NAV_PGUP && sector) || (k == NAV_PGDN && sector + 1 < ui.disk.sectors)) {
             sector = k == NAV_PGUP ? sector - 1 : sector + 1;
             page = 0;
@@ -2176,7 +3089,7 @@ static void raw_undo(int torn)
 static void details(void)
 {
     char a[80], b[80], c[80], d[80];
-    const char *lines[7];
+    const char *lines[5];
     dt_u32 first, count;
     DtMapCell *m = &ui.map.cell[ui.cell];
     dt_map_range(&ui.map, ui.cell, &first, &count);
@@ -2201,9 +3114,7 @@ static void details(void)
     lines[2] = b;
     lines[3] = c;
     lines[4] = d;
-    lines[5] = "";
-    lines[6] = "Enter opens the first sector in this block. Esc closes.";
-    if (modal(" BLOCK DETAILS ", lines, 7))
+    if (modal_ex(" BLOCK DETAILS ", lines, 5, "Open sector", "Close"))
         sector_viewer(selected_sector());
 }
 
@@ -2215,7 +3126,7 @@ static int confirm_bios_write(void)
                            "Both disks must support ATA flush on a legacy IDE controller.",
                            "Enter runs the checks. Esc cancels without writing."};
 
-    return ui.bios != 1 || modal(" BIOS REPAIR REQUIREMENTS ", lines, 5);
+    return ui.bios != 1 || modal_ex(" BIOS REPAIR REQUIREMENTS ", lines, 5, "Run checks", "Cancel");
 }
 
 static void apply_reviewed_plan(DtPlan *plan, const char *journal)
@@ -2291,7 +3202,7 @@ static void change_bad_marker(int mark_bad, dt_u32 selected)
         disk_sector - ui.volume.start - ui.volume.data >= ui.volume.clusters * ui.volume.spc) {
         strcpy(
             ui.status,
-            "Enter a disk LBA inside this volume's data area. Metadata cannot be marked in FAT.");
+            "Enter a disk LBA in this volume's data area; metadata cannot be marked bad.");
         return;
     }
     cluster = (disk_sector - ui.volume.start - ui.volume.data) / ui.volume.spc + 2;
@@ -2314,11 +3225,11 @@ static void change_bad_marker(int mark_bad, dt_u32 selected)
         const char *warning[] = {
             "Some source sectors remained unreadable after three attempts.",
             "Salvage can copy readable bytes and replace missing sectors with ZERO.",
-            "This loses the missing bytes in the active file. Export needed data first.",
-            "Directories cannot be salvaged this way. The original cluster is not written.",
+            "Missing bytes are lost from the active file. Export needed data first.",
+            "Directories cannot be salvaged. The original cluster is not written.",
             "Enter previews salvage; Esc leaves the volume unchanged."};
 
-        if (modal(" UNREADABLE FILE DATA ", warning, 5)) {
+        if (modal_ex(" UNREADABLE FILE DATA ", warning, 5, "Preview salvage", "Cancel")) {
             clear_findings();
             ui.busy = 1;
             ok = dt_salvage_plan(&ui.volume, cluster, plan, finding, NULL, progress, NULL, err);
@@ -2389,7 +3300,7 @@ static void change_bad_marker(int mark_bad, dt_u32 selected)
                 gaps,
                 (unsigned long)gaps * 512);
         lines[3] = "Readable data moves; missing bytes are NOT recovered. Source marked bad.";
-        lines[4] = "File name and size stay the same. Original source sectors are not written.";
+        lines[4] = "Name and size stay the same. Original source sectors are not written.";
     }
     lines[5] = "A new journal will preserve all overwritten sectors.";
     lines[6] = "";
@@ -3266,7 +4177,7 @@ static void cmos_check(void)
     }
     if (!issues)
         lines[n++] = "Battery, checksum, clock, drives and memory agree.";
-    modal(" CMOS CHECK (READ ONLY) ", lines, n);
+    info(" CMOS CHECK (READ ONLY) ", lines, n);
     strcpy(ui.status, issues ? "CMOS problems found; correct them in BIOS setup."
                              : "CMOS check passed; nothing was written.");
 }
@@ -3313,7 +4224,7 @@ static void cvf_check(void)
         sprintf(more, "... and %u more", log.more);
         lines[n++] = more;
     }
-    modal(" COMPRESSED VOLUME CHECK ", lines, n);
+    info(" COMPRESSED VOLUME CHECK ", lines, n);
     strcpy(ui.status, cvf.errors ? "Compressed volume problems found; nothing was written."
                                  : "Compressed volume check finished; nothing was written.");
     if (cvf.errors) {
@@ -3489,7 +4400,7 @@ static void automatic_repair(int surface)
     for (i = 0; i < log.count && n < 8; i++)
         lines[n++] = log.line[i];
     lines[n++] = "Journals MDFXnnnn.MDJ: restore newest first to undo.";
-    modal(ok ? " AUTOMATIC REPAIR RESULTS " : " AUTOMATIC REPAIR STOPPED ", lines, n);
+    info(ok ? " AUTOMATIC REPAIR RESULTS " : " AUTOMATIC REPAIR STOPPED ", lines, n);
     if (ok)
         strcpy(ui.status,
                result.final.errors || result.unresolved_bad
@@ -3589,7 +4500,7 @@ static void recover_files(int live, dt_u32 cluster)
     result_lines[3] = *recovered.directory ? location : "No recovery directory created.";
     result_lines[4] =
         *recovered.directory ? "See RECOVERY.TXT for cluster provenance and gaps." : "";
-    modal(live == 3   ? " ORPHAN-DIRECTORY RESULTS "
+    info(live == 3   ? " ORPHAN-DIRECTORY RESULTS "
           : live >= 2 ? " DELETED-CANDIDATE RESULTS "
           : live      ? " LIVE-FILE EXPORT RESULTS "
                       : " LOST-CHAIN RECOVERY RESULTS ",
@@ -3818,6 +4729,24 @@ static void partition_transaction(int restore, int torn, int ebr)
         strcpy(ui.status, err);
 }
 
+/* Shared controls of the scrolling partition reviews: scroll markers on the
+   frame, Accept/Cancel buttons and the key bar. */
+static void review_controls(int up, int down)
+{
+    static const KeyHint keys[] = {{"Enter", "Accept review", 13},
+                                   {"Esc", "Cancel", 27},
+                                   {"\030\031", "Scroll", 0},
+                                   {"PgUp/PgDn", "Page", 0},
+                                   {"Home/End", "First/last", 0},
+                                   {NULL, NULL, 0}};
+    int x = 22;
+
+    scroll_marks(72, 3, 21, up, down);
+    x += button(x, 20, "Accept review", 13, 1) + 3;
+    button(x, 20, "Cancel", 27, 0);
+    keybar(keys);
+}
+
 static int review_link(const DtEbrLinkPlan *plan, int restore)
 {
     unsigned top = 0, i;
@@ -3826,7 +4755,7 @@ static int review_link(const DtEbrLinkPlan *plan, int restore)
 
     for (;;) {
         draw_workspace();
-        box(5, 3, 70, 19, restore ? " REVIEW EBR LINK UNDO " : " REVIEW EBR CHAIN LINK ");
+        dialog(5, 3, 70, 19, restore ? " REVIEW EBR LINK UNDO " : " REVIEW EBR CHAIN LINK ");
         sprintf(line,
                 "Source EBR %lu -> target EBR %lu; %u volumes",
                 (unsigned long)plan->sector,
@@ -3859,7 +4788,7 @@ static int review_link(const DtEbrLinkPlan *plan, int restore)
                 plan->witness_count);
         text(8, 18, CYAN, line);
         text(8, 19, BRIGHT, "Only the source link changes. Inspect recovered files first.");
-        text(8, 20, FOCUS, " Enter: accept review   Esc: cancel   Home/End: first/last ");
+        review_controls(top != 0, top + 9 < plan->witness_count);
         flush();
         k = key();
         if (k == 13 || k == 27)
@@ -3960,7 +4889,7 @@ static int review_container(const DtContainerPlan *plan, int restore)
 
     for (;;) {
         draw_workspace();
-        box(5, 3, 70, 19, restore ? " REVIEW CONTAINER UNDO " : " REVIEW EXTENDED CONTAINER ");
+        dialog(5, 3, 70, 19, restore ? " REVIEW CONTAINER UNDO " : " REVIEW EXTENDED CONTAINER ");
         sprintf(line,
                 "MBR slot %u; type %02X; %u recovered volumes",
                 plan->slot,
@@ -3993,7 +4922,7 @@ static int review_container(const DtContainerPlan *plan, int restore)
                 plan->witness_count);
         text(8, 18, CYAN, line);
         text(8, 19, BRIGHT, "Only the MBR entry/signature changes. Inspect files first.");
-        text(8, 20, FOCUS, " Enter: accept review   Esc: cancel   Home/End: first/last ");
+        review_controls(top != 0, top + 9 < plan->witness_count);
         flush();
         k = key();
         if (k == 13 || k == 27)
@@ -4103,7 +5032,7 @@ static int review_record(const DtEbrRecordPlan *plan, int restore)
 
     for (;;) {
         draw_workspace();
-        box(5, 3, 70, 19, restore ? " REVIEW WHOLE EBR UNDO " : " REVIEW WHOLE EBR RECORD ");
+        dialog(5, 3, 70, 19, restore ? " REVIEW WHOLE EBR UNDO " : " REVIEW WHOLE EBR RECORD ");
         sprintf(line,
                 "EBR %lu -> volume %lu; next EBR %lu",
                 (unsigned long)plan->logical.sector,
@@ -4152,7 +5081,7 @@ static int review_record(const DtEbrRecordPlan *plan, int restore)
                 count);
         text(8, 18, CYAN, line);
         text(8, 19, BRIGHT, "Only this EBR table/signature changes. Inspect files first.");
-        text(8, 20, FOCUS, " Enter: accept review   Esc: cancel   Home/End: first/last ");
+        review_controls(top != 0, top + 9 < count);
         flush();
         k = key();
         if (k == 13 || k == 27)
@@ -4248,176 +5177,115 @@ done:
 }
 
 /* Menu actions are shared with shortcuts; unavailable actions remain disabled. */
-enum {
-    OPEN_IMAGE = 1,
-    OPEN_BIOS,
-    OPEN_DOS,
-    OEM_CODEPAGE,
-    VOLUMES,
-    SEARCH_VOLUMES,
-    RECONSTRUCT_MBR,
-    UNDO_MBR,
-    UNDO_MBR_TORN,
-    RECONSTRUCT_EBR,
-    UNDO_EBR,
-    UNDO_EBR_TORN,
-    REBUILD_RECORD,
-    UNDO_RECORD,
-    UNDO_RECORD_TORN,
-    REBUILD_CONTAINER,
-    UNDO_CONTAINER,
-    UNDO_CONTAINER_TORN,
-    RECONNECT_EBR,
-    UNDO_LINK,
-    UNDO_LINK_TORN,
-    QUIT,
-    CHECK,
-    SURFACE,
-    SURFACE_BLOCK,
-    ALLOCATION,
-    ZOOM_IN,
-    ZOOM_OUT,
-    FINDINGS,
-    SAVE_REPORT,
-    RETEST_BAD,
-    MARK_BAD,
-    UNMARK_BAD,
-    RESTORE_JOURNAL,
-    REBUILD_FSINFO,
-    REBUILD_BOOT_BACKUP,
-    RECOVER_PRIMARY_BOOT,
-    REBUILD_FAT,
-    RECOVER_LOST,
-    EXPORT_FILES,
-    RECOVER_DELETED,
-    RECOVER_DIRECTORIES,
-    RESTORE_TORN,
-    RECLAIM_LOST,
-    REPAIR_FILES,
-    REPAIR_DIRECTORIES,
-    REPAIR_TREE,
-    REPAIR_TREE_SOURCE,
-    REPAIR_ENTRIES,
-    CLEAR_TIMESTAMPS,
-    CLEAR_LFN,
-    REPAIR_LABEL_TEXT,
-    CLEAR_EXTRA_DOTS,
-    REPAIR_ATTRIBUTES,
-    REPAIR_CONFLICTS,
-    REPAIR_LABELS,
-    REPAIR_ALIASES,
-    REBUILD_FAT_HEADERS,
-    AUTOFIX,
-    AUTOFIX_SURFACE,
-    REPAIR_CROSSLINKS,
-    CONVERT_LOST,
-    CMOS_CHECK,
-    CVF_CHECK,
-    SECTOR_VIEW,
-    OWNER_VIEW,
-    UNDO_SECTORS,
-    UNDO_SECTORS_TORN,
-    HELP,
-    ABOUT
-};
 
 typedef struct {
-    const char *label;
+    const char *label, *shortcut;
     int action;
 } MenuItem;
 
+#define SEPARATOR {"-", NULL, 0}
+
 static const MenuItem disk_menu[] = {
-    {"Open image...", OPEN_IMAGE},
-    {"BIOS device...", OPEN_BIOS},
-    {"DOS volume...", OPEN_DOS},
-    {"Select volume...   F2", VOLUMES},
-    {"Search lost volumes...", SEARCH_VOLUMES},
-    {"Reconstruct MBR...", RECONSTRUCT_MBR},
-    {"Undo MBR reconstruction...", UNDO_MBR},
-    {"Undo interrupted MBR...", UNDO_MBR_TORN},
-    {"Reconstruct EBR...", RECONSTRUCT_EBR},
-    {"Undo EBR reconstruction...", UNDO_EBR},
-    {"Undo interrupted EBR...", UNDO_EBR_TORN},
-    {"Reconnect EBR chain...", RECONNECT_EBR},
-    {"Undo EBR link...", UNDO_LINK},
-    {"Undo interrupted link...", UNDO_LINK_TORN},
-    {"Rebuild extended container...", REBUILD_CONTAINER},
-    {"Undo extended container...", UNDO_CONTAINER},
-    {"Undo interrupted container...", UNDO_CONTAINER_TORN},
-    {"Rebuild whole EBR...", REBUILD_RECORD},
-    {"Undo whole EBR...", UNDO_RECORD},
-    {"Undo interrupted record...", UNDO_RECORD_TORN},
-    {"Undo sector edit...", UNDO_SECTORS},
-    {"Undo interrupted edit...", UNDO_SECTORS_TORN},
-    {"OEM code page...", OEM_CODEPAGE},
-    {"Exit             Esc", QUIT},
-    {NULL, 0},
+    {"Open image...", NULL, OPEN_IMAGE},
+    {"BIOS device...", NULL, OPEN_BIOS},
+    {"DOS volume...", NULL, OPEN_DOS},
+    SEPARATOR,
+    {"Select volume...", "F2", VOLUMES},
+    {"Search lost volumes...", NULL, SEARCH_VOLUMES},
+    SEPARATOR,
+    {"Reconstruct MBR...", NULL, RECONSTRUCT_MBR},
+    {"Undo MBR reconstruction...", NULL, UNDO_MBR},
+    {"Undo interrupted MBR...", NULL, UNDO_MBR_TORN},
+    {"Reconstruct EBR...", NULL, RECONSTRUCT_EBR},
+    {"Undo EBR reconstruction...", NULL, UNDO_EBR},
+    {"Undo interrupted EBR...", NULL, UNDO_EBR_TORN},
+    {"Reconnect EBR chain...", NULL, RECONNECT_EBR},
+    {"Undo EBR link...", NULL, UNDO_LINK},
+    {"Undo interrupted link...", NULL, UNDO_LINK_TORN},
+    {"Rebuild extended container...", NULL, REBUILD_CONTAINER},
+    {"Undo extended container...", NULL, UNDO_CONTAINER},
+    {"Undo interrupted container...", NULL, UNDO_CONTAINER_TORN},
+    {"Rebuild whole EBR...", NULL, REBUILD_RECORD},
+    {"Undo whole EBR...", NULL, UNDO_RECORD},
+    {"Undo interrupted record...", NULL, UNDO_RECORD_TORN},
+    SEPARATOR,
+    {"Undo sector edit...", NULL, UNDO_SECTORS},
+    {"Undo interrupted edit...", NULL, UNDO_SECTORS_TORN},
+    {"OEM code page...", NULL, OEM_CODEPAGE},
+    SEPARATOR,
+    {"Exit", "Esc", QUIT},
+    {NULL, NULL, 0},
 };
 static const MenuItem diagnose_menu[] = {
-    {"Filesystem check  F3", CHECK},
-    {"Surface read      F4", SURFACE},
-    {"Retest marked bad...", RETEST_BAD},
-    {"Mark bad sector...", MARK_BAD},
-    {"Unmark bad sector...", UNMARK_BAD},
-    {"Restore journal...", RESTORE_JOURNAL},
-    {"Recover primary boot...", RECOVER_PRIMARY_BOOT},
-    {"Repair directory entries...", REPAIR_ENTRIES},
-    {"Repair from FAT copy...", REPAIR_TREE_SOURCE},
-    {"Repair filesystem tree...", REPAIR_TREE},
-    {"Repair directory chains...", REPAIR_DIRECTORIES},
-    {"Repair file chains...", REPAIR_FILES},
-    {"Reclaim lost allocation...", RECLAIM_LOST},
-    {"Recover lost chains...", RECOVER_LOST},
-    {"Rebuild FAT headers...", REBUILD_FAT_HEADERS},
-    {"Rebuild FAT copies...", REBUILD_FAT},
-    {"Rebuild backup boot...", REBUILD_BOOT_BACKUP},
-    {"Rebuild FAT32 FSInfo...", REBUILD_FSINFO},
-    {"Remove extra dot entries...", CLEAR_EXTRA_DOTS},
-    {"Repair reserved attributes...", REPAIR_ATTRIBUTES},
-    {"Repair name conflicts...", REPAIR_CONFLICTS},
-    {"Repair volume label text...", REPAIR_LABEL_TEXT},
-    {"Repair volume labels...", REPAIR_LABELS},
-    {"Repair invalid DOS names...", REPAIR_ALIASES},
-    {"Clear invalid long names...", CLEAR_LFN},
-    {"Clear invalid timestamps...", CLEAR_TIMESTAMPS},
-    {NULL, 0},
+    {"Filesystem check", "F3", CHECK},
+    {"Surface read", "F4", SURFACE},
+    {"Retest marked bad...", NULL, RETEST_BAD},
+    SEPARATOR,
+    {"Mark bad sector...", NULL, MARK_BAD},
+    {"Unmark bad sector...", NULL, UNMARK_BAD},
+    {"Restore journal...", NULL, RESTORE_JOURNAL},
+    SEPARATOR,
+    {"Recover primary boot...", NULL, RECOVER_PRIMARY_BOOT},
+    {"Repair directory entries...", NULL, REPAIR_ENTRIES},
+    {"Repair from FAT copy...", NULL, REPAIR_TREE_SOURCE},
+    {"Repair filesystem tree...", NULL, REPAIR_TREE},
+    {"Repair directory chains...", NULL, REPAIR_DIRECTORIES},
+    {"Repair file chains...", NULL, REPAIR_FILES},
+    {"Reclaim lost allocation...", NULL, RECLAIM_LOST},
+    {"Recover lost chains...", NULL, RECOVER_LOST},
+    {"Rebuild FAT headers...", NULL, REBUILD_FAT_HEADERS},
+    {"Rebuild FAT copies...", NULL, REBUILD_FAT},
+    {"Rebuild backup boot...", NULL, REBUILD_BOOT_BACKUP},
+    {"Rebuild FAT32 FSInfo...", NULL, REBUILD_FSINFO},
+    {"Remove extra dot entries...", NULL, CLEAR_EXTRA_DOTS},
+    {"Repair reserved attributes...", NULL, REPAIR_ATTRIBUTES},
+    {"Repair name conflicts...", NULL, REPAIR_CONFLICTS},
+    {"Repair volume label text...", NULL, REPAIR_LABEL_TEXT},
+    {"Repair volume labels...", NULL, REPAIR_LABELS},
+    {"Repair invalid DOS names...", NULL, REPAIR_ALIASES},
+    {"Clear invalid long names...", NULL, CLEAR_LFN},
+    {"Clear invalid timestamps...", NULL, CLEAR_TIMESTAMPS},
+    {NULL, NULL, 0},
 };
 static const MenuItem view_menu[] = {
-    {"Allocation map    F5", ALLOCATION},
-    {"Zoom into block    +", ZOOM_IN},
-    {"Whole volume       -", ZOOM_OUT},
-    {"Findings          F6", FINDINGS},
-    {"Sector viewer...  F8", SECTOR_VIEW},
-    {"Retest map block   T", SURFACE_BLOCK},
-    {"Cluster owner...   O", OWNER_VIEW},
-    {NULL, 0},
+    {"Allocation map", "F5", ALLOCATION},
+    {"Zoom into block", "+", ZOOM_IN},
+    {"Whole volume", "-", ZOOM_OUT},
+    SEPARATOR,
+    {"Findings", "F6", FINDINGS},
+    {"Sector viewer...", "F8", SECTOR_VIEW},
+    {"Retest map block", "T", SURFACE_BLOCK},
+    {"Cluster owner...", "O", OWNER_VIEW},
+    {NULL, NULL, 0},
 };
 static const MenuItem report_menu[] = {
-    {"Save report...    F7", SAVE_REPORT},
-    {"Export live files...", EXPORT_FILES},
-    {"Recover interrupted write...", RESTORE_TORN},
-    {"Recover deleted files...", RECOVER_DELETED},
-    {"Find orphan directories...", RECOVER_DIRECTORIES},
-    {NULL, 0},
-};
-static const MenuItem help_menu[] = {
-    {"Keyboard / guide  F1", HELP},
-    {"About MagicDisk...", ABOUT},
-    {NULL, 0},
+    {"Save report...", "F7", SAVE_REPORT},
+    SEPARATOR,
+    {"Export live files...", NULL, EXPORT_FILES},
+    {"Recover interrupted write...", NULL, RESTORE_TORN},
+    {"Recover deleted files...", NULL, RECOVER_DELETED},
+    {"Find orphan directories...", NULL, RECOVER_DIRECTORIES},
+    {NULL, NULL, 0},
 };
 static const MenuItem fix_menu[] = {
-    {"Automatic repair...      F9", AUTOFIX},
-    {"Automatic + surface...", AUTOFIX_SURFACE},
-    {"Copy cross-linked files...", REPAIR_CROSSLINKS},
-    {"Convert lost chains...", CONVERT_LOST},
-    {"CMOS check...", CMOS_CHECK},
-    {"Check compressed volume...", CVF_CHECK},
-    {NULL, 0},
+    {"Automatic repair...", "F9", AUTOFIX},
+    {"Automatic + surface...", NULL, AUTOFIX_SURFACE},
+    SEPARATOR,
+    {"Copy cross-linked files...", NULL, REPAIR_CROSSLINKS},
+    {"Convert lost chains...", NULL, CONVERT_LOST},
+    SEPARATOR,
+    {"CMOS check...", NULL, CMOS_CHECK},
+    {"Check compressed volume...", NULL, CVF_CHECK},
+    {NULL, NULL, 0},
 };
-static const MenuItem *menus[] = {disk_menu, diagnose_menu, view_menu, report_menu, help_menu,
-                                  fix_menu};
-static const int menu_x[] = {1, 9, 21, 29, 40, 48};
-static const char *menu_labels[] = {"Disk", "Diagnose", "View", "Reports", "Help", "Fix"};
+static const MenuItem help_menu[] = {
+    {"Keyboard / guide", "F1", HELP},
+    SEPARATOR,
+    {"About MagicDisk...", NULL, ABOUT},
+    {NULL, NULL, 0},
+};
+static const MenuItem *menus[MENU_COUNT] = {disk_menu, diagnose_menu, view_menu, report_menu,
+                                            fix_menu,  help_menu};
 
 static int enabled(int action)
 {
@@ -4480,64 +5348,153 @@ static int enabled(int action)
     return 1;
 }
 
-static int menu(void)
+static int separator(const MenuItem *item)
 {
-    unsigned tab = 0, selected = 0, top = 0, i, count, visible;
-    for (;;) {
-        int k, x = menu_x[tab], width = 26;
+    return item->label[0] == '-' && !item->label[1];
+}
+
+/* Next selectable row from `from` in direction step (+1/-1), wrapping. */
+static unsigned menu_step(const MenuItem *items, unsigned count, unsigned from, int step)
+{
+    unsigned i, at = from;
+
+    for (i = 0; i < count; i++) {
+        at = (at + count + (unsigned)step) % count;
+        if (!separator(&items[at]))
+            return at;
+    }
+    return from;
+}
+
+/* Pull-down menus. Keyboard: arrows, PgUp/PgDn, Home/End, first letters,
+   Alt+letter or Left/Right for another menu. Mouse: hover highlights, a
+   click runs an item, a click on the bar switches menus, and a click
+   anywhere else closes. Disabled items stay visible and explain why. */
+static int menu(int tab)
+{
+    static const KeyHint keys[] = {{"Enter", "Run", 13},
+                                   {"Esc", "Close", 27},
+                                   {"\033\032", "Menus", 0},
+                                   {"\030\031", "Items", 0},
+                                   {"Alt+letter", "Open menu", 0},
+                                   {NULL, NULL, 0}};
+    unsigned selected = 0, top = 0, i, count = 0, visible = 0;
+    int result = -1;
+
+    mouse_track = 1;
+    while (result < 0) {
+        int k, x = menu_x[tab], width = 26, inside, row;
         const MenuItem *items = menus[tab];
+
         for (count = 0; items[count].label; count++) {
             int needed = (int)strlen(items[count].label) + 4;
 
+            if (items[count].shortcut)
+                needed += (int)strlen(items[count].shortcut) + 3;
             if (needed > width)
                 width = needed;
         }
         if (x + width > 79)
             x = 79 - width;
         visible = count < 19 ? count : 19;
+        if (separator(&items[selected]))
+            selected = menu_step(items, count, selected, 1);
         if (selected < top)
             top = selected;
         if (selected >= top + visible)
             top = selected - visible + 1;
         draw_workspace();
-        fill(menu_x[tab], 1, (int)strlen(menu_labels[tab]) + 2, ' ', FOCUS);
-        text(menu_x[tab] + 1, 1, FOCUS, menu_labels[tab]);
-        box(x, 2, width, (int)visible + 2, NULL);
+        draw_menu_bar(tab);
+        dialog(x, 2, width, (int)visible + 2, NULL);
         for (i = 0; i < visible; i++) {
-            unsigned item = top + i;
-            unsigned attr =
-                !enabled(items[item].action) ? MUTED : (item == selected ? FOCUS : WORK);
+            const MenuItem *item = &items[top + i];
+            int on = enabled(item->action), focus = top + i == selected;
+            unsigned attr = focus ? (on ? FOCUS : FOCUS_OFF) : (on ? WORK : MUTED);
 
-            fill(x + 1, 3 + i, width - 2, ' ', attr);
-            text(x + 2, 3 + i, attr, items[item].label);
+            if (separator(item)) {
+                fill(x + 1, 3 + (int)i, width - 2, 196, CYAN);
+                cell(x, 3 + (int)i, 195, CYAN);
+                cell(x + width - 1, 3 + (int)i, 180, CYAN);
+                continue;
+            }
+            fill(x + 1, 3 + (int)i, width - 2, ' ', attr);
+            text(x + 2, 3 + (int)i, attr, item->label);
+            if (item->shortcut)
+                text(x + width - 2 - (int)strlen(item->shortcut),
+                     3 + (int)i,
+                     focus ? attr : on ? CYAN : MUTED,
+                     item->shortcut);
         }
-        if (top)
-            cell(x + width - 3, 2, '^', BRIGHT);
-        if (top + visible < count)
-            cell(x + width - 3, (int)visible + 3, 'v', BRIGHT);
+        if (top || top + visible < count)
+            scroll_marks(x + width - 3, 2, (int)visible + 3, top != 0, top + visible < count);
+        if (!enabled(items[selected].action)) {
+            fill(0, 23, 80, ' ', CHROME);
+            text(1, 23, CHROME, "Unavailable now: open a disk and select a supported FAT volume first.");
+        }
+        keybar(keys);
         flush();
         k = key();
-        if (k == 27 || k == KEY_F10)
-            return 0;
-        if (k == NAV_LEFT || k == NAV_RIGHT) {
-            tab = (tab + (k == NAV_RIGHT ? 1 : 5)) % 6;
+        inside = mouse_x > x && mouse_x < x + width - 1 && mouse_y >= 3 &&
+                 mouse_y < 3 + (int)visible;
+        row = (int)top + mouse_y - 3;
+        for (i = 0; i < MENU_COUNT; i++)
+            if (k == menu_alt[i] || k == MENU_TAB + (int)i ||
+                (k == MOUSE_MOVE && mouse_y == 1 && hot_at(mouse_x, 1) == MENU_TAB + (int)i)) {
+                if ((int)i == tab && k == MENU_TAB + (int)i)
+                    result = 0; /* clicking the open menu's title closes it */
+                else if ((int)i != tab)
+                    tab = (int)i, selected = top = 0;
+                k = 0;
+            }
+        if (k == MOUSE_MOVE && inside && !separator(&items[row]))
+            selected = (unsigned)row;
+        else if ((k == MOUSE_CLICK || k == MOUSE_DCLICK) && inside) {
+            if (!separator(&items[row])) {
+                selected = (unsigned)row;
+                if (enabled(items[selected].action))
+                    result = items[selected].action;
+            }
+        } else if (k == MOUSE_CLICK || k == MOUSE_DCLICK || k == MOUSE_RCLICK) {
+            /* A click on the frame does nothing; anywhere else closes. */
+            if (!(mouse_x >= x && mouse_x < x + width && mouse_y >= 2 &&
+                  mouse_y < 4 + (int)visible))
+                result = 0;
+        } else if (k == 27 || k == KEY_F10) {
+            result = 0;
+        } else if (k == NAV_LEFT || k == NAV_RIGHT) {
+            tab = (tab + (k == NAV_RIGHT ? 1 : MENU_COUNT - 1)) % MENU_COUNT;
             selected = top = 0;
-        }
-        if (k == NAV_UP)
-            selected = (selected + count - 1) % count;
-        if (k == NAV_DOWN)
-            selected = (selected + 1) % count;
-        if (k == NAV_PGUP)
+        } else if (k == NAV_UP) {
+            selected = menu_step(items, count, selected, -1);
+        } else if (k == NAV_DOWN) {
+            selected = menu_step(items, count, selected, 1);
+        } else if (k == NAV_PGUP) {
             selected = selected >= visible ? selected - visible : 0;
-        if (k == NAV_PGDN)
+        } else if (k == NAV_PGDN) {
             selected = selected + visible < count ? selected + visible : count - 1;
-        if (k == NAV_HOME)
+            if (separator(&items[selected]))
+                selected = menu_step(items, count, selected, -1);
+        } else if (k == NAV_HOME) {
             selected = 0;
-        if (k == NAV_END)
+        } else if (k == NAV_END) {
             selected = count - 1;
-        if (k == 13 && enabled(items[selected].action))
-            return items[selected].action;
+        } else if (k == 13 && enabled(items[selected].action)) {
+            result = items[selected].action;
+        } else if (k > 32 && k < 127) {
+            /* First-letter jump to the next item starting with the key. */
+            unsigned at = selected;
+
+            for (i = 0; i < count; i++) {
+                at = menu_step(items, count, at, 1);
+                if ((items[at].label[0] | 32) == (k | 32))
+                    break;
+            }
+            if (i < count)
+                selected = at;
+        }
     }
+    mouse_track = 0;
+    return result;
 }
 
 static int action(int command)
@@ -4551,17 +5508,18 @@ static int action(int command)
                                   "",
                                   "Built with Open Watcom and the DOS/32A extender.",
                                   "Journaled repairs, file recovery and surface diagnostics."};
-    static const char *help[] = {"F10 opens menus. Arrows, Home/End and Enter navigate.",
-                                 "",
-                                 "F2 Volumes  F3 Filesystem check  F4 Surface read",
-                                 "F5 Allocation map  F6 Findings  F7 Save report  F8 Bytes",
-                                 "F8: Space marks, C cluster, X export, I import, E edits.",
-                                 "Map: arrows select; Enter details; + zoom; - reset; T retest.",
-                                 "Esc cancels an operation or closes a window.",
-                                 "F9 Automatic repair: every fix journaled and verified.",
-                                 "Allocation colors describe FAT entries, not file health.",
-                                 "Surface read tests readability without writing to disk."};
-    char path[128];
+    static const char *help[] = {
+        "F10 or Alt+letter opens menus; arrows, Home/End and Enter navigate.",
+        "F2 Volumes  F3 Check  F4 Surface  F5 Map  F6 Findings  F7 Report",
+        "F8 Sector bytes: Space marks, C cluster, X export, I import, E edit.",
+        "F9 Automatic repair: every fix journaled and verified.",
+        "Map: arrows select; Enter details; + zoom; - reset; O owner; T retest.",
+        "Mouse: click menus, buttons, key bar and hints; the wheel scrolls.",
+        "Mouse: click a map block or list row; double-click opens it.",
+        "Esc, or the [\376] box on a window, cancels or closes.",
+        "Allocation colors describe FAT entries, not file health.",
+        "Surface read tests readability without writing to disk."};
+    char path[128], s_value[16];
     dt_u32 first, count;
     int ok;
 
@@ -4571,8 +5529,11 @@ static int action(int command)
     }
     switch (command) {
     case OEM_CODEPAGE:
-        sprintf(path, "%u", dt_oem_codepage());
-        if (prompt(" OEM CODE PAGE: 0 UNKNOWN, 437, 850, 852, 860, 866 ", path, sizeof(path))) {
+        sprintf(s_value, "%u", dt_oem_codepage());
+        if (prompt_value(" OEM CODE PAGE: 0 UNKNOWN, 437, 850, 852, 860, 866 ",
+                         path,
+                         sizeof(path),
+                         s_value)) {
             if (!dt_parse_u32(path, 10, &first) ||
                 (first > 65535 || !dt_set_oem_codepage((unsigned)first))) {
                 strcpy(ui.status, "Use 0 (unknown), 437, 850, 852, 860 or 866.");
@@ -4850,10 +5811,10 @@ static int action(int command)
         restore_journal(0);
         break;
     case HELP:
-        modal(" MAGICDISK GUIDE ", help, sizeof(help) / sizeof(help[0]));
+        info(" MAGICDISK GUIDE ", help, sizeof(help) / sizeof(help[0]));
         break;
     case ABOUT:
-        modal(" ABOUT MAGICDISK ", about, sizeof(about) / sizeof(about[0]));
+        info(" ABOUT MAGICDISK ", about, sizeof(about) / sizeof(about[0]));
         break;
     }
     return 1;
@@ -4930,8 +5891,29 @@ int dt_ui(const char *path)
         draw();
         k = key();
         if (k == KEY_F10)
-            command = menu();
-        else if (k == KEY_F1)
+            command = menu(0);
+        else if (k >= MENU_TAB && k < MENU_TAB + MENU_COUNT)
+            command = menu(k - MENU_TAB);
+        else if (k > COMMAND && k < COMMAND + 0x100)
+            command = k - COMMAND;
+        else if (k == ALT_D || k == ALT_A || k == ALT_V || k == ALT_R || k == ALT_F || k == ALT_H)
+            command = menu(k == ALT_D   ? 0
+                           : k == ALT_A ? 1
+                           : k == ALT_V ? 2
+                           : k == ALT_R ? 3
+                           : k == ALT_F ? 4
+                                        : 5);
+        else if ((k == MOUSE_CLICK || k == MOUSE_DCLICK) && ui.mounted && mouse_x >= 3 &&
+                 mouse_x < 67 && mouse_y >= 8 && mouse_y < 8 + DT_MAP_CELLS / 64) {
+            unsigned at = (unsigned)(mouse_y - 8) * 64 + (unsigned)(mouse_x - 3);
+
+            /* A click selects a block; a double click opens its details. */
+            if (at < ui.map.cells) {
+                ui.cell = at;
+                if (k == MOUSE_DCLICK)
+                    details();
+            }
+        } else if (k == KEY_F1)
             command = HELP;
         else if (k == KEY_F1 + 1)
             command = VOLUMES;

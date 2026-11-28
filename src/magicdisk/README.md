@@ -1,10 +1,10 @@
 # MagicDisk
 
 MagicDisk is a DOS disk diagnosis and repair utility for FAT12, FAT16 and
-FAT32. It has a keyboard-driven 80-column TUI with a partition selector,
-cancellable diagnostics, allocation and surface maps, menus, a status bar, a
-findings browser and a hex/ASCII sector viewer with cluster selection, raw
-export/import and a journaled byte editor. Developer: **Felipe
+FAT32. It has an 80-column TUI, driven by keyboard or mouse, with a partition
+selector, cancellable diagnostics, allocation and surface maps, menus, a status
+bar, a findings browser and a hex/ASCII sector viewer with cluster selection,
+raw export/import and a journaled byte editor. Developer: **Felipe
 Andrade Allemand Borges**.
 
 It covers the core of what ScanDisk and Norton Disk Doctor do — one-step
@@ -41,8 +41,11 @@ clusters. Map cells display actual FAT entries, not decorative or simulated data
 
 ![MagicDisk Diagnose menu](docs/diagnose.png)
 
-Menus size to their labels and scroll above the status bars. The highlighted
-heading identifies the open menu; arrow indicators show additional items.
+Menus size to their labels, group related items between separator rules,
+right-align shortcut keys and scroll above the status bars. The highlighted
+heading identifies the open menu; arrow markers on the frame show (and scroll
+to) additional items. A highlighted disabled item stays readable and the status
+bar explains why it is unavailable.
 
 ## Build and run
 
@@ -141,10 +144,15 @@ map range clears the previous map instead of leaving stale cells visible.
 synthetic FAT12/16/32 boundary values, read faults, cancellation and range checks
 inside QEMU; no physical source is written by this test.
 
-- **F10** opens the Disk, Diagnose, View, Reports, Help and Fix menus.
+- **F10** opens the Disk, Diagnose, View, Reports, Fix and Help menus;
+  **Alt** plus the highlighted letter (D, A, V, R, F, H) opens one directly.
   Arrows choose menus/items; Home/End select the first/last item, Page Up/Down
-  move through long menus, Enter opens the action, and Esc closes the menu.
+  move through long menus, a letter jumps to the next item starting with it,
+  Enter opens the action, and Esc closes the menu.
   Menus fit their longest label and scroll above the two bottom status bars.
+- The bottom row is a context key bar: it lists the keys of the current screen
+  (workspace, menu, dialog, list or viewer). Workspace keys that need an open
+  volume are dimmed until one is mounted.
 - **F2** selects a primary or logical volume; **F3** checks the filesystem.
 - **F4** reads every sector in the volume, including filesystem metadata.
 - **T**, or **View > Retest map block**, reads only the selected block. On an
@@ -455,11 +463,42 @@ MAGICDSK FLOPPY.IMG --convert-lost
 MAGICDSK FLOPPY.IMG --convert-lost --apply --journal A:\LOST.MDJ
 ```
 
+### Mouse
+
+Any INT 33h driver works (CTMOUSE, MOUSE.COM, a Windows DOS box); MagicDisk
+checks the real-mode vector before calling it and runs without one. Everything
+clickable is also reachable from the keyboard:
+
+- **Menus**: click a title to open it (click it again to close); while a menu is
+  open, pointing at another title switches to it and pointing at an item
+  highlights it. Click an item to run it; a click outside closes the menu.
+- **Windows**: every dialog has a shadow, real buttons (the default one, chosen
+  by Enter, is marked) and a `[■]` close box that acts like Esc. Key-bar keys
+  and `Key: action` hints inside windows are clickable.
+- **Lists and map**: a click selects a row or map block; a double click opens
+  it (volume, device, discovered volume, block details, or a finding's sector).
+  The wheel scrolls lists and map rows and pages through sectors in **F8**;
+  ▲/▼ markers on a frame scroll a page.
+- **Sector viewer**: a double click on a byte starts editing it on the hex or
+  text side; in edit mode a click moves the cursor.
+- **Text entry**: a click places the cursor; Left/Right/Home/End/Del edit in
+  place, and preset values (such as the OEM code page) start selected so
+  typing replaces them.
+
+The second press of a double click is ignored when the first press already
+ran a command or opened another window, so a quick double click can never
+land in a window that has not been seen yet.
+
 `make -C src/magicdisk test` also builds `magicdisk-ui`, the real workspace
-(`ui.c`) with a scripted keyboard and an in-memory screen
+(`ui.c`) with a scripted keyboard and mouse and an in-memory screen
 (`-DMAGICDISK_SCRIPTED_UI`). `tests/test_fix_ui.py` drives it through the Fix
 menu, F9, typed confirmations, cancellation, the **P** shortcut on
 `CHAIN_SHARED` and the CMOS item, and checks the resulting images and journals.
+`tests/test_mouse_ui.py` clicks menus, the key bar, buttons, close boxes, list
+rows and map blocks, uses the wheel and edits text and sector bytes by mouse.
+`make -C src/magicdisk test-mouse-dos` runs `MAGICDSK.EXE` in headless DOSBox-X
+with `tests/mouseplay.c` (MOUSPLAY.EXE, a scripted INT 33h driver) to exercise
+the real DOS/32A mouse path; files written by the session prove each click.
 `tests/test_sector_editor_ui.py` drives the sector viewer's cluster selection,
 export, import size checks, editor, cancelled and journaled writes, and plain
 and interrupted undo. `tests/test_raw_journal.c` covers the raw journal's

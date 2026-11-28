@@ -48,10 +48,11 @@ with tempfile.TemporaryDirectory(prefix='magicdisk-fix-ui-') as directory:
         play(root, image, opened + ['absent:Allocation view ready.'], code=3)
         play(root, image, opened, code=4)
 
-        # Menu bar shows Fix; Left from Disk wraps to it; cancelling writes nothing.
+        # Menu bar shows Fix before Help; Left from Disk wraps to Help, then Fix.
         play(root, image, opened + [
-            'wait:Help    Fix', 'f10', 'wait:Open image...', 'left',
-            'wait:Automatic repair...      F9', 'wait:Copy cross-linked files...',
+            'wait:Fix    Help', 'f10', 'wait:Open image...', 'left',
+            'wait:Keyboard / guide', 'left',
+            'wait:Automatic repair...', 'wait:F9 #', 'wait:Copy cross-linked files...',
             'wait:Convert lost chains...', 'wait:Automatic + surface...', 'wait:CMOS check...',
             'enter',
             'wait:REVIEW AUTOMATIC REPAIR', 'wait:Pending Copy cross-linked clusters', 'esc',
@@ -59,7 +60,7 @@ with tempfile.TemporaryDirectory(prefix='magicdisk-fix-ui-') as directory:
         assert image.read_bytes() == broken
 
         # The CMOS check is read-only; the host build explains it needs DOS.
-        play(root, image, opened + ['f10', 'left', 'end', 'up', 'wait:CMOS check...', 'enter',
+        play(root, image, opened + ['alt:f', 'end', 'up', 'wait:CMOS check...', 'enter',
                                     'wait:CMOS access needs MAGICDSK.EXE under DOS', 'esc'])
         assert image.read_bytes() == broken
 
@@ -69,18 +70,18 @@ with tempfile.TemporaryDirectory(prefix='magicdisk-fix-ui-') as directory:
             cvf_file = root / 'DRVSPACE.000'
             cvf_file.write_bytes(cvf.finish(entries))
             play(root, image, opened + [
-                'f10', 'left', 'end', 'wait:Check compressed volume...', 'enter',
+                'alt:f', 'end', 'wait:Check compressed volume...', 'enter',
                 'wait:CVF FILE', f'type:{cvf_file}', 'enter',
                 'wait:COMPRESSED VOLUME CHECK', 'wait:DriveSpace check complete: 0 issues.',
                 'enter', 'wait:Compressed volume check finished; nothing was written.',
-                'f10', 'left', 'end', 'enter', 'wait:CVF FILE', f'type:{image}', 'enter',
+                'alt:f', 'end', 'enter', 'wait:CVF FILE', f'type:{image}', 'enter',
                 'wait:not a DoubleSpace or DriveSpace volume', 'esc'])
             assert image.read_bytes() == broken
             # A damaged CVF: review, cancel, then repair with a journal.
             damaged = bytearray(cvf_file.read_bytes())
             struct.pack_into('<I', damaged, cvf.root * 512 + 28, 9000)
             cvf_file.write_bytes(damaged)
-            check = ['f10', 'left', 'end', 'enter', 'wait:CVF FILE', f'type:{cvf_file}', 'enter',
+            check = ['alt:f', 'end', 'enter', 'wait:CVF FILE', f'type:{cvf_file}', 'enter',
                      'wait:size 9000 needs 2 clusters', 'enter', 'wait:REPAIR COMPRESSED VOLUME',
                      'wait:1 repairs in 1 sectors']
             play(root, image, opened + check + ['esc',
@@ -106,10 +107,10 @@ with tempfile.TemporaryDirectory(prefix='magicdisk-fix-ui-') as directory:
 
         # Fix menu: copy cross-links, then adopt lost chains, each journaled.
         play(root, image, opened + [
-            'f10', 'left', 'down', 'down', 'wait:Copy cross-linked files...', 'enter',
+            'alt:f', 'down', 'down', 'wait:Copy cross-linked files...', 'enter',
             'wait:REVIEW CROSS-LINK COPIES', 'enter', 'wait:TYPE COPY', 'type:COPY', 'enter'] +
             journal(root / f'x{bits}.mdj') + ['wait:Repair verified.',
-            'f10', 'left', 'up', 'wait:Check compressed volume...', 'up', 'wait:CMOS check...', 'up',
+            'alt:f', 'up', 'wait:Check compressed volume...', 'up', 'wait:CMOS check...', 'up',
             'wait:Convert lost chains...', 'enter',
             'wait:REVIEW LOST-CHAIN ADOPTION', 'wait:as 2 root FILEnnnn.CHK files', 'enter',
             'wait:TYPE ADOPT', 'type:ADOPT', 'enter'] + journal(root / f'l{bits}.mdj') +

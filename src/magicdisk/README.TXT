@@ -31,9 +31,12 @@ F2 selects a primary or logical partition. GPT is not supported.
 
 KEYBOARD AND MAP
 ----------------
-  F10  Menus: Disk, Diagnose, View, Reports, Help, Fix
+  F10  Menus: Disk, Diagnose, View, Reports, Fix, Help
+       Alt+D, Alt+A, Alt+V, Alt+R, Alt+F and Alt+H open a menu directly.
        Arrows navigate; Home/End select first/last; Enter opens; Esc closes.
        Page Up/Down move through long menus; both status bars stay visible.
+       A letter jumps to the next item starting with it. Disabled items
+       stay visible and explain why on the status bar.
   F2   Select a volume           F3  Check filesystem
   F4   Read every volume sector  F5  Allocation map
   F6   Findings                  F7  Save report
@@ -46,6 +49,20 @@ KEYBOARD AND MAP
   Enter   Block details; Enter again opens its first sector
   O       Cluster owner (map, View menu, or sector viewer)
   Esc     Cancel inspection, close a dialog, or exit
+  The bottom row lists the keys of the current screen; dimmed keys are
+  unavailable until a disk or volume is open.
+
+MOUSE
+-----
+MagicDisk uses any INT 33h mouse driver (CTMOUSE, MOUSE.COM, Windows).
+  Click      Menu titles, menu items, buttons, key-bar keys and the
+             "Key: action" hints inside windows; list rows; map blocks
+  Double     Open a list row or map block; on a byte in the sector
+  click      viewer, start editing that byte (hex or text side)
+  [x] box    The close box on a window's frame acts like Esc
+  Wheel      Scroll lists and the map; page through sectors in F8
+  Text entry A click places the cursor; preset values start selected
+The mouse is optional; every action stays available from the keyboard.
 
 Allocation colors describe FAT entries, not file health. Red errors can mean
 unreadable FAT entries or invalid FAT values. A bad marker does not prove a

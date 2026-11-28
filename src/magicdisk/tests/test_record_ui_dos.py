@@ -64,7 +64,9 @@ with tempfile.TemporaryDirectory(prefix='magicdisk-record-dos-') as temporary:
                 return keys + step(ready, 'f10', absent='BIOS DEVICE:')
 
             menu = (step('Open image...', 'end', True) + step('Exit', 'up', True) +
-                    step('OEM code page...', 'up', True))
+                    step('OEM code page...', 'up', True) +
+                    step('Undo interrupted edit...', 'up', True) +
+                    step('Undo sector edit...', 'up', True))
             rebuild = (menu + step('Undo interrupted record...', 'up', True) +
                        step('Undo whole EBR...', 'up', True) +
                        step('Rebuild whole EBR...', 'enter', True))

@@ -50,7 +50,8 @@ with tempfile.TemporaryDirectory(prefix='magicdisk-package-') as directory:
     put(system_image, args.keyplay)
     keys = (step('Ready. F10 opens the menu', 'f10') + step('Open image...', 'right', True) +
             step('Filesystem check', 'right') + step('Allocation map', 'right') +
-            step('Save report...', 'right') + step('Keyboard / guide', 'down', True) +
+            step('Save report...', 'right') +
+            step('Automatic repair...', 'right') + step('Keyboard / guide', 'down', True) +
             step('About MagicDisk', 'enter', True) +
             step('Developed by Felipe Andrade Allemand Borges', 'esc') +
             step('Ready. F10 opens the menu', 'esc', absent='ABOUT MAGICDISK'))

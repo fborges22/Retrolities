@@ -16,14 +16,17 @@ parser.add_argument('--captures', type=Path)
 args = parser.parse_args()
 original_boot = digest(args.boot)
 # Anchors and specific labels are expectations of the public menu layout.
+# (name, anchor column, rows including separators, first, last, other labels,
+#  accelerator letter index in the menu-bar label)
 menus = [
-    ('disk', 1, 22, 'Open image...', 'Exit             Esc', ['Select volume...   F2', 'Search lost volumes...', 'Reconstruct MBR...', 'Undo MBR reconstruction...']),
-    ('diagnose', 9, 26, 'Filesystem check  F3', 'Clear invalid timestamps...',
-     ['Repair directory entries...', 'Repair directory chains...', 'Remove extra dot entries...']),
-    ('view', 21, 7, 'Allocation map    F5', 'Cluster owner...   O', ['Retest map block   T']),
-    ('report', 29, 5, 'Save report...    F7', 'Find orphan directories...',
-     ['Recover interrupted write...', 'Recover deleted files...']),
-    ('help', 40, 2, 'Keyboard / guide  F1', 'About MagicDisk...', ['About MagicDisk...']),
+    ('disk', 1, 28, 'Open image...', 'Exit', ['Select volume...', 'Search lost volumes...', 'Reconstruct MBR...', 'Undo MBR reconstruction...'], 0),
+    ('diagnose', 9, 28, 'Filesystem check', 'Clear invalid timestamps...',
+     ['Repair directory entries...', 'Repair directory chains...', 'Remove extra dot entries...'], 2),
+    ('view', 21, 8, 'Allocation map', 'Cluster owner...', ['Retest map block'], 0),
+    ('report', 29, 6, 'Save report...', 'Find orphan directories...',
+     ['Recover interrupted write...', 'Recover deleted files...'], 0),
+    ('fix', 40, 8, 'Automatic repair...', 'Check compressed volume...', ['Convert lost chains...'], 0),
+    ('help', 47, 3, 'Keyboard / guide', 'About MagicDisk...', ['About MagicDisk...'], 0),
 ]
 with tempfile.TemporaryDirectory(prefix='magicdisk-menu-layout-') as directory:
     root = Path(directory)
@@ -69,10 +72,11 @@ with tempfile.TemporaryDirectory(prefix='magicdisk-menu-layout-') as directory:
             return wait_screen(cue, focus)
 
         def check(raw, menu):
-            name, x, count, first, last, labels = menu
+            name, x, count, first, last, labels, _ = menu
             for other in menus:
-                attr = raw[(80 + other[1] + 1) * 2 + 1]
-                assert attr == (0x3f if other[0] == name else 0x70), (name, other[0], attr)
+                # Open title in focus colors; others show a red accelerator letter.
+                attr = raw[(80 + other[1] + 1 + other[6]) * 2 + 1]
+                assert attr == (0x3f if other[0] == name else 0x74), (name, other[0], attr)
             visible = min(count, 19)
             characters = raw[::2]
             assert characters[2 * 80 + x] == 218
@@ -80,6 +84,9 @@ with tempfile.TemporaryDirectory(prefix='magicdisk-menu-layout-') as directory:
             assert right < 79
             for row in range(3, visible + 3):
                 line = characters[row * 80:(row + 1) * 80]
+                if line[x] == 195:  # separator rule between item groups
+                    assert line[right] == 180 and set(line[x + 1:right]) == {196}, (name, row, line)
+                    continue
                 assert line[x] == 179 and line[right] == 179, (name, row, line)
                 assert line[x + 1] == 32 and line[right - 1] == 32, (name, row, line)
             assert characters[(visible + 3) * 80 + x] == 192
@@ -87,14 +94,14 @@ with tempfile.TemporaryDirectory(prefix='magicdisk-menu-layout-') as directory:
             content = characters.decode('cp437')
             for label in [first, last] + labels:
                 if label not in content:
-                    assert count > visible and label in [first, last]
+                    assert count > visible, (name, label)  # scrolled out of view
                     continue
                 index = content.index(label)
                 assert x + 2 <= index % 80 and index % 80 + len(label) < right
             if count > visible:
-                assert characters[2 * 80 + right - 2] == (196 if first in content else ord('^'))
-                assert characters[(visible + 3) * 80 + right - 2] == (196 if last in content else ord('v'))
-            assert raw[23 * 160:] == status, 'Menu obscures the status bar'
+                assert characters[2 * 80 + right - 2] == (196 if first in content else 30)
+                assert characters[(visible + 3) * 80 + right - 2] == (196 if last in content else 31)
+            assert set(raw[23 * 160 + 1:24 * 160:2]) == {0x70}, 'Menu obscures the status bar'
             if args.captures:
                 args.captures.mkdir(parents=True, exist_ok=True)
                 (args.captures / f'{name}.bin').write_bytes(raw)
@@ -108,17 +115,17 @@ with tempfile.TemporaryDirectory(prefix='magicdisk-menu-layout-') as directory:
 
         try:
             initial = wait_screen('Allocation view ready.')
-            status = initial[23 * 160:]
             raw = press('f10', menus[0][3])
             for index, menu in enumerate(menus):
                 if index:
                     raw = press('right', menu[3])
                 check(raw, menu)
                 if menu[2] > 20:
-                    check(press('pgdn', 'Undo interrupted record...' if menu[0] == 'disk' else 'Repair reserved attributes...'), menu)
+                    # Items may be disabled for this FAT12 volume: no focus check.
+                    check(press('pgdn', 'Rebuild whole EBR...' if menu[0] == 'disk' else 'Rebuild FAT32 FSInfo...', False), menu)
                 check(press('pgdn', menu[4]), menu)
                 if menu[2] > 20:
-                    check(press('pgup', 'DOS volume...' if menu[0] == 'disk' else 'Recover primary boot...'), menu)
+                    check(press('pgup', 'Undo MBR reconstruction...' if menu[0] == 'disk' else 'Recover primary boot...', False), menu)
                 check(press('pgup', menu[3]), menu)
                 check(press('end', menu[4]), menu)
                 check(press('home', menu[3]), menu)

@@ -49,8 +49,6 @@ with tempfile.TemporaryDirectory(prefix='magicdisk-link-dos-') as temporary:
         disk.write_bytes(raw)
         original = digest(disk)
         menu = (step('Open image...', 'pgdn', True) +
-                step('Undo interrupted record...', 'up', True) +
-                step('Undo whole EBR...', 'up', True) +
                 step('Rebuild whole EBR...', 'up', True) +
                 step('Undo interrupted container...', 'up', True) +
                 step('Undo extended container...', 'up', True))

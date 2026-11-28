@@ -95,6 +95,7 @@ test: host test-mbr test-ebr test-ebr-link test-container test-record
 	python3 tests/test_cvf_repair.py $(ROOT)/build/host/magicdisk $(ROOT)/build/host/magicdisk-cvf-faults
 	python3 tests/test_fix_ui.py $(ROOT)/build/host/magicdisk $(ROOT)/build/host/magicdisk-ui
 	python3 tests/test_sector_editor_ui.py $(ROOT)/build/host/magicdisk-ui
+	python3 tests/test_mouse_ui.py $(ROOT)/build/host/magicdisk-ui
 	$(CC) -std=c99 -Wall -Wextra -Werror -g -I. tests/test_raw_journal.c disk.c rawjournal.c -o $(ROOT)/build/host/raw-journal-test
 	$(ROOT)/build/host/raw-journal-test $(ROOT)/build/host/raw-journal-test.mdj
 	python3 tests/test_tree.py $(ROOT)/build/host/magicdisk
@@ -150,6 +151,11 @@ test: host test-mbr test-ebr test-ebr-link test-container test-record
 	$(CC) -std=c99 -Wall -Wextra -Werror -g -I. tests/test_fsinfo_faults.c disk.c scan.c bad.c repair.c journal.c xlink.c -o $(ROOT)/build/host/magicdisk-fsinfo-test
 	$(ROOT)/build/host/magicdisk-fsinfo-test $(ROOT)/build/host/fsinfo-fault.mdj
 
+$(ROOT)/build/dos/bin/MOUSPLAY.EXE: tests/mouseplay.c | $(OBJ) $(dir $(OUT))
+	$(WATCOM)/binl64/wcc -zq -bt=dos -ms -0 -os -w4 -i=$(WATCOM)/h -fo=$(OBJ)/mouseplay.obj $<
+	$(WLINK) option quiet format dos option stack=2k libpath $(WATCOM)/lib286 libpath $(WATCOM)/lib286/dos name $@ file $(OBJ)/mouseplay.obj
+	python3 -c 'import struct; p="$@"; f=open(p,"r+b"); h=f.read(32); f.seek(12); f.write(struct.pack("<H",struct.unpack_from("<H",h,10)[0]+256)); f.close()'
+
 $(ROOT)/build/dos/bin/KEYPLAY.EXE: tests/keyplay.c | $(OBJ) $(dir $(OUT))
 	$(WATCOM)/binl64/wcc -zq -bt=dos -ms -0 -os -w4 -i=$(WATCOM)/h -fo=$(OBJ)/keyplay.obj $<
 	$(WLINK) option quiet format dos option stack=2k libpath $(WATCOM)/lib286 libpath $(WATCOM)/lib286/dos name $@ file $(OBJ)/keyplay.obj
@@ -167,13 +173,13 @@ $(ROOT)/build/dos/bin/VSBOUND.EXE: tests/test_volume_search_bounds.c disk.h $(OB
 	$(WCC) -zq -bt=dos -mf -3r -os -w4 -i=. -i=$(WATCOM)/h -fo=$(OBJ)/volume-search-bounds.obj $<
 	$(WLINK) option quiet format os2 le option stub=$(WATCOM)/binw/dos32a.exe libpath $(WATCOM)/lib386 libpath $(WATCOM)/lib386/dos name $@ option stack=64k file $(OBJ)/volume-search-bounds.obj file $(OBJ)/disk.obj
 
-$(ROOT)/build/dos/bin/FATBOUND.EXE: tests/test_plan_bounds.c disk.h $(OBJ)/disk.obj $(OBJ)/scan.obj $(OBJ)/bad.obj $(OBJ)/repair.obj $(OBJ)/journal.obj | $(OBJ) $(dir $(OUT))
+$(ROOT)/build/dos/bin/FATBOUND.EXE: tests/test_plan_bounds.c disk.h $(OBJ)/disk.obj $(OBJ)/scan.obj $(OBJ)/bad.obj $(OBJ)/repair.obj $(OBJ)/journal.obj $(OBJ)/xlink.obj | $(OBJ) $(dir $(OUT))
 	$(WCC) -zq -bt=dos -mf -3r -os -w4 -i=. -i=$(WATCOM)/h -fo=$(OBJ)/plan-bounds.obj $<
-	$(WLINK) option quiet format os2 le option stub=$(WATCOM)/binw/dos32a.exe libpath $(WATCOM)/lib386 libpath $(WATCOM)/lib386/dos name $@ option stack=64k file $(OBJ)/plan-bounds.obj file $(OBJ)/disk.obj file $(OBJ)/scan.obj file $(OBJ)/bad.obj file $(OBJ)/repair.obj file $(OBJ)/journal.obj
+	$(WLINK) option quiet format os2 le option stub=$(WATCOM)/binw/dos32a.exe libpath $(WATCOM)/lib386 libpath $(WATCOM)/lib386/dos name $@ option stack=64k file $(OBJ)/plan-bounds.obj file $(OBJ)/disk.obj file $(OBJ)/scan.obj file $(OBJ)/bad.obj file $(OBJ)/repair.obj file $(OBJ)/journal.obj file $(OBJ)/xlink.obj
 
-$(ROOT)/build/dos/bin/RELOCFLT.EXE: tests/test_relocate_faults.c disk.h $(OBJ)/disk.obj $(OBJ)/scan.obj $(OBJ)/bad.obj $(OBJ)/repair.obj $(OBJ)/journal.obj | $(OBJ) $(dir $(OUT))
+$(ROOT)/build/dos/bin/RELOCFLT.EXE: tests/test_relocate_faults.c disk.h $(OBJ)/disk.obj $(OBJ)/scan.obj $(OBJ)/bad.obj $(OBJ)/repair.obj $(OBJ)/journal.obj $(OBJ)/xlink.obj | $(OBJ) $(dir $(OUT))
 	$(WCC) -zq -bt=dos -mf -3r -os -w4 -i=. -i=$(WATCOM)/h -fo=$(OBJ)/relocate-faults.obj $<
-	$(WLINK) option quiet format os2 le option stub=$(WATCOM)/binw/dos32a.exe libpath $(WATCOM)/lib386 libpath $(WATCOM)/lib386/dos name $@ option stack=64k file $(OBJ)/relocate-faults.obj file $(OBJ)/disk.obj file $(OBJ)/scan.obj file $(OBJ)/bad.obj file $(OBJ)/repair.obj file $(OBJ)/journal.obj
+	$(WLINK) option quiet format os2 le option stub=$(WATCOM)/binw/dos32a.exe libpath $(WATCOM)/lib386 libpath $(WATCOM)/lib386/dos name $@ option stack=64k file $(OBJ)/relocate-faults.obj file $(OBJ)/disk.obj file $(OBJ)/scan.obj file $(OBJ)/bad.obj file $(OBJ)/repair.obj file $(OBJ)/journal.obj file $(OBJ)/xlink.obj
 
 # Synthetic media tests link the same map implementation as MagicDisk.
 $(ROOT)/build/dos/bin/MAPTEST.EXE: tests/test_engine.c disk.h $(OBJ)/disk.obj $(OBJ)/scan.obj $(OBJ)/map.obj | $(OBJ) $(dir $(OUT))
@@ -189,7 +195,7 @@ $(ROOT)/build/dos/bin/BIOSWRT.EXE: tests/bios_write_probe.c bios.c disk.h $(OBJ)
 $(ROOT)/build/dos/bin/BIOSJNL.EXE: tests/bios_journal_probe.c bios.c disk.h $(OBJ)/disk.obj $(OBJ)/scan.obj $(OBJ)/bad.obj $(OBJ)/repair.obj $(OBJ)/journal.obj $(OBJ)/dosraw.obj | $(OBJ) $(dir $(OUT))
 	$(WCC) -zq -bt=dos -mf -3r -os -w4 -dMAGICDISK_BIOS_TEST_WRITES -i=$(WATCOM)/h -fo=$(OBJ)/bios-journal-probe.obj tests/bios_journal_probe.c
 	$(WCC) -zq -bt=dos -mf -3r -os -w4 -dMAGICDISK_BIOS_TEST_WRITES -i=$(WATCOM)/h -fo=$(OBJ)/bios-journal-write.obj bios.c
-	$(WLINK) option quiet format os2 le option stub=$(WATCOM)/binw/dos32a.exe libpath $(WATCOM)/lib386 libpath $(WATCOM)/lib386/dos name $@ option stack=64k file $(OBJ)/bios-journal-probe.obj file $(OBJ)/bios-journal-write.obj file $(OBJ)/disk.obj file $(OBJ)/scan.obj file $(OBJ)/bad.obj file $(OBJ)/repair.obj file $(OBJ)/journal.obj file $(OBJ)/dosraw.obj
+	$(WLINK) option quiet format os2 le option stub=$(WATCOM)/binw/dos32a.exe libpath $(WATCOM)/lib386 libpath $(WATCOM)/lib386/dos name $@ option stack=64k file $(OBJ)/bios-journal-probe.obj file $(OBJ)/bios-journal-write.obj file $(OBJ)/disk.obj file $(OBJ)/scan.obj file $(OBJ)/bad.obj file $(OBJ)/repair.obj file $(OBJ)/journal.obj file $(OBJ)/xlink.obj file $(OBJ)/dosraw.obj
 
 $(ROOT)/build/dos/bin/BIOSCHK.EXE: tests/bios_preflight_probe.c disk.h $(OBJ)/bios.obj $(OBJ)/dosraw.obj $(OBJ)/disk.obj | $(OBJ) $(dir $(OUT))
 	$(WCC) -zq -bt=dos -mf -3r -os -w4 -i=$(WATCOM)/h -fo=$(OBJ)/bios-preflight-probe.obj tests/bios_preflight_probe.c
@@ -239,6 +245,10 @@ test-package: package $(ROOT)/build/dos/bin/KEYPLAY.EXE
 test-fat-headers: dos $(ROOT)/build/dos/bin/KEYPLAY.EXE
 	@test -n "$(DOS_BOOT)" -a -n "$(DOS_KERNEL)" || (echo 'Set DOS_BOOT and DOS_KERNEL (msdos622, freedos or win98)'; exit 1)
 	python3 tests/test_fat_headers_dos.py $(OUT) "$(DOS_BOOT)" --kernel "$(DOS_KERNEL)"
+
+.PHONY: test-mouse-dos
+test-mouse-dos: dos $(ROOT)/build/dos/bin/MOUSPLAY.EXE
+	python3 tests/test_mouse_dosbox.py $(OUT) $(ROOT)/build/dos/bin/MOUSPLAY.EXE
 
 .PHONY: test-display
 test-display: dos $(ROOT)/build/dos/bin/KEYPLAY.EXE

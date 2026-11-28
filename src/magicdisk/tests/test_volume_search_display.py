@@ -86,17 +86,16 @@ with tempfile.TemporaryDirectory(prefix='magicdisk-discovery-screen-') as direct
             assert path.exists()
 
         try:
-            initial = wait_screen('Missing boot signature')
-            status = initial[24 * 160:]
+            wait_screen('Missing boot signature')
             raw = search()
             content = raw[::2]
-            assert content[22 * 80 + 73] == ord('v')
-            assert raw[24 * 160:] == status
+            assert content[22 * 80 + 73] == 31  # scroll-down marker
+            assert b'Enter Open' in content[24 * 80:], 'list key bar missing'
             for row in range(5, 22):
                 assert content[row * 80 + 3] == 179 and content[row * 80 + 76] == 179
             capture('discovery-first', raw)
             raw = press('pgdn', '11   12')
-            assert raw[::2][4 * 80 + 73] == ord('^')
+            assert raw[::2][4 * 80 + 73] == 30  # scroll-up marker
             raw = press('end', '12   12')
             assert raw[::2][22 * 80 + 73] == 196
             capture('discovery-last', raw)

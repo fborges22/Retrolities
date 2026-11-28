@@ -26,6 +26,7 @@ def save_report(name):
 
 main_keys = (diagnose() + step('Filesystem check', 'right', True) +
              step('Allocation map', 'right', True) + step('Save report...', 'right', True) +
+             step('Automatic repair...', 'right', True) +
              step('Keyboard / guide', 'down', True) + step('About MagicDisk', 'enter', True) +
              step('ABOUT MAGICDISK', 'esc') + step('Allocation view ready.', 'f3', absent='ABOUT MAGICDISK') +
              step('Check finished.', 'f4') + step('Surface read finished.', 'f7') +
