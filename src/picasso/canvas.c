@@ -95,30 +95,74 @@ static void UpdateCaret(void)
     }
 }
 
+/* Ranges and positions last given to the scroll bars (-1: unknown). */
+static int barMaxX = -1, barMaxY = -1, barPosX = -1, barPosY = -1;
+
+/* Works out the client size and scroll ranges the canvas will have at the
+ * current zoom once the bars are in their final state.  The size is derived
+ * from the window and the bar metrics instead of being probed by showing and
+ * hiding the bars, which redraws the window each time. */
+static void ViewSize(int *cw, int *ch, int *maxX, int *maxY)
+{
+    RECT cl;
+    DWORD style = (DWORD)GetWindowLong(hCanvas, GWL_STYLE);
+    int cxv = GetSystemMetrics(SM_CXVSCROLL), cyh = GetSystemMetrics(SM_CYHSCROLL);
+    int pad = (2 * MARGIN + HANDLE + 3) / zoom + 1;
+    int fw, fh, pass, needH = 0, needV = 0, nh, nv;
+
+    GetClientRect(hCanvas, &cl);
+    fw = cl.right + ((style & WS_VSCROLL) ? cxv : 0);
+    fh = cl.bottom + ((style & WS_HSCROLL) ? cyh : 0);
+    for (pass = 0; pass < 3; pass++) {  /* a bar appearing can need the other */
+        *cw = fw - (needV ? cxv : 0);
+        *ch = fh - (needH ? cyh : 0);
+        *maxX = imgW + pad - *cw / zoom;
+        *maxY = imgH + pad - *ch / zoom;
+        nh = *maxX > 0;
+        nv = *maxY > 0;
+        if (nh == needH && nv == needV)
+            break;
+        needH = nh;
+        needV = nv;
+    }
+    if (*cw < 0) *cw = 0;
+    if (*ch < 0) *ch = 0;
+    if (*maxX < 0) *maxX = 0;
+    if (*maxY < 0) *maxY = 0;
+}
+
 static void UpdateScrollBars(void)
 {
     static BOOL busy;
-    RECT cl;
-    int pass, maxX = 0, maxY = 0, pad = (2 * MARGIN + HANDLE + 3) / zoom + 1;
+    int cw, ch, maxX, maxY;
 
     if (busy || !hCanvas)
         return;
     busy = TRUE;
-    for (pass = 0; pass < 3; pass++) {  /* bars appearing change the client area */
-        GetClientRect(hCanvas, &cl);
-        maxX = imgW + pad - cl.right / zoom;
-        maxY = imgH + pad - cl.bottom / zoom;
-        if (maxX < 0) maxX = 0;
-        if (maxY < 0) maxY = 0;
-        if (scrollX > maxX) scrollX = maxX;
-        if (scrollY > maxY) scrollY = maxY;
-        if (scrollX < 0) scrollX = 0;
-        if (scrollY < 0) scrollY = 0;
+    ViewSize(&cw, &ch, &maxX, &maxY);
+    if (scrollX > maxX) scrollX = maxX;
+    if (scrollY > maxY) scrollY = maxY;
+    if (scrollX < 0) scrollX = 0;
+    if (scrollY < 0) scrollY = 0;
+    /* Only touch a bar when something changed: each call redraws it. */
+    if (maxX != barMaxX) {
         SetScrollRange(hCanvas, SB_HORZ, 0, maxX, FALSE);
-        SetScrollRange(hCanvas, SB_VERT, 0, maxY, FALSE);
+        barMaxX = maxX;
+        barPosX = -1;
     }
-    SetScrollPos(hCanvas, SB_HORZ, scrollX, TRUE);
-    SetScrollPos(hCanvas, SB_VERT, scrollY, TRUE);
+    if (maxY != barMaxY) {
+        SetScrollRange(hCanvas, SB_VERT, 0, maxY, FALSE);
+        barMaxY = maxY;
+        barPosY = -1;
+    }
+    if (scrollX != barPosX) {
+        SetScrollPos(hCanvas, SB_HORZ, scrollX, TRUE);
+        barPosX = scrollX;
+    }
+    if (scrollY != barPosY) {
+        SetScrollPos(hCanvas, SB_VERT, scrollY, TRUE);
+        barPosY = scrollY;
+    }
     busy = FALSE;
 }
 
@@ -133,18 +177,14 @@ void CanvasImageChanged(void)
 /* Zooms keeping the picture point (cx, cy) in the middle of the window. */
 void SetZoom(int z, int cx, int cy)
 {
-    RECT cl;
+    int cw, ch, maxX, maxY;
 
     if (z == zoom)
         return;
     zoom = z;
-    GetClientRect(hCanvas, &cl);
-    scrollX = cx - cl.right / zoom / 2;
-    scrollY = cy - cl.bottom / zoom / 2;
-    UpdateScrollBars();
-    GetClientRect(hCanvas, &cl);        /* the bars may have changed it */
-    scrollX = cx - cl.right / zoom / 2;
-    scrollY = cy - cl.bottom / zoom / 2;
+    ViewSize(&cw, &ch, &maxX, &maxY);   /* the size after the bars settle */
+    scrollX = cx - cw / zoom / 2;
+    scrollY = cy - ch / zoom / 2;
     UpdateScrollBars();
     InvalidateImg(NULL, 0);
     UpdateCaret();
@@ -572,34 +612,41 @@ static void ResizeFrame(HWND hwnd)
 
 /* ---- painting -------------------------------------------------------------- */
 
-static void FillIf(HDC hdc, int l, int t, int r, int b, HBRUSH br)
+/* Fills the part of (l, t, r, b) that lies inside the area being painted. */
+static void FillIf(HDC hdc, const RECT *clip, int l, int t, int r, int b, HBRUSH br)
 {
-    RECT rc;
+    RECT rc, in;
 
-    if (r > l && b > t) {
-        SetRect(&rc, l, t, r, b);
-        FillRect(hdc, &rc, br);
-    }
+    SetRect(&rc, l, t, r, b);
+    if (IntersectRect(&in, &rc, clip))
+        FillRect(hdc, &in, br);
 }
 
 static void OnPaint(HWND hwnd)
 {
     PAINTSTRUCT ps;
-    HDC hdc = BeginPaint(hwnd, &ps);
-    HBRUSH br = CreateSolidBrush(GetSysColor(COLOR_BTNSHADOW));
-    RECT cl, ir, r;
+    HDC hdcWin = BeginPaint(hwnd, &ps), hdc;
+    HBRUSH br;
+    RECT cl, ir, r, pr = ps.rcPaint;
     int sx0, sx1, sy0, sy1, i, k;
 
-    PalSelect(hdc);
+    if (IsRectEmpty(&pr)) {
+        EndPaint(hwnd, &ps);
+        return;
+    }
+    PalSelect(hdcWin);
+    hdc = BufBegin(hdcWin, &pr);        /* compose off screen, show in one blit */
+
+    br = CreateSolidBrush(GetSysColor(COLOR_BTNSHADOW));
     GetClientRect(hwnd, &cl);
     ir.left = ImgToCx(0);
     ir.top = ImgToCy(0);
     ir.right = ImgToCx(imgW);
     ir.bottom = ImgToCy(imgH);
-    FillIf(hdc, cl.left, cl.top, cl.right, ir.top, br);
-    FillIf(hdc, cl.left, ir.bottom, cl.right, cl.bottom, br);
-    FillIf(hdc, cl.left, ir.top, ir.left, ir.bottom, br);
-    FillIf(hdc, ir.right, ir.top, cl.right, ir.bottom, br);
+    FillIf(hdc, &pr, cl.left, cl.top, cl.right, ir.top, br);
+    FillIf(hdc, &pr, cl.left, ir.bottom, cl.right, cl.bottom, br);
+    FillIf(hdc, &pr, cl.left, ir.top, ir.left, ir.bottom, br);
+    FillIf(hdc, &pr, ir.right, ir.top, cl.right, ir.bottom, br);
     DeleteObject(br);
 
     sx0 = CxToImg(ps.rcPaint.left);
@@ -620,20 +667,14 @@ static void OnPaint(HWND hwnd)
             SetStretchBltMode(hdc, COLORONCOLOR);
             StretchBlt(hdc, dx, dy, dw, dh, hdcImg, sx0, sy0, sx1 - sx0, sy1 - sy0, SRCCOPY);
         }
-        if (showGrid && zoom >= 4) {
-            HPEN pen = CreatePen(PS_SOLID, 1, RGB(128, 128, 128));
-            HPEN op = SelectObject(hdc, pen);
+        if (showGrid && zoom >= 4) {    /* 1-pixel PatBlts beat pen lines */
+            HBRUSH ob = SelectObject(hdc, GetStockObject(GRAY_BRUSH));
 
-            for (i = sx0; i < sx1; i++) {
-                MoveTo(hdc, dx + (i - sx0) * zoom, dy);
-                LineTo(hdc, dx + (i - sx0) * zoom, dy + dh);
-            }
-            for (i = sy0; i < sy1; i++) {
-                MoveTo(hdc, dx, dy + (i - sy0) * zoom);
-                LineTo(hdc, dx + dw, dy + (i - sy0) * zoom);
-            }
-            SelectObject(hdc, op);
-            DeleteObject(pen);
+            for (i = sx0; i < sx1; i++)
+                PatBlt(hdc, dx + (i - sx0) * zoom, dy, 1, dh, PATCOPY);
+            for (i = sy0; i < sy1; i++)
+                PatBlt(hdc, dx, dy + (i - sy0) * zoom, dw, 1, PATCOPY);
+            SelectObject(hdc, ob);
         }
     }
 
@@ -650,7 +691,8 @@ static void OnPaint(HWND hwnd)
         SetBkColor(hdc, RGB(255, 255, 255));
         DrawFocusRect(hdc, &r);
     }
-    PalUnselect(hdc);
+    BufEnd(hdcWin, hdc, &pr);
+    PalUnselect(hdcWin);
     EndPaint(hwnd, &ps);
 }
 
@@ -1080,8 +1122,10 @@ static void OnScroll(HWND hwnd, int bar, WPARAM code, int thumb)
 {
     RECT cl;
     int *pos = bar == SB_HORZ ? &scrollX : &scrollY;
-    int page, line = 16 / zoom, old = *pos;
+    int page, line = 16 / zoom, old;
 
+    UpdateWindow(hwnd);                 /* paint what is pending at the old position, */
+    old = *pos;                         /* as ScrollWindow does not move it */
     GetClientRect(hwnd, &cl);
     page = (bar == SB_HORZ ? cl.right : cl.bottom) / zoom - line;
     if (line < 1) line = 1;
@@ -1098,7 +1142,19 @@ static void OnScroll(HWND hwnd, int bar, WPARAM code, int thumb)
     }
     UpdateScrollBars();
     if (*pos != old) {
-        InvalidateImg(NULL, 0);
+        long d = (long)(old - *pos) * zoom, span;
+
+        GetClientRect(hwnd, &cl);       /* the bars may have changed it */
+        span = bar == SB_HORZ ? cl.right : cl.bottom;
+        if (d > -span && d < span) {    /* move what is shown, paint the new strip */
+            if (bar == SB_HORZ)
+                ScrollWindow(hwnd, (int)d, 0, NULL, NULL);
+            else
+                ScrollWindow(hwnd, 0, (int)d, NULL, NULL);
+        } else {
+            InvalidateImg(NULL, 0);
+        }
+        UpdateWindow(hwnd);             /* follow the thumb while it is dragged */
         UpdateCaret();
     }
 }

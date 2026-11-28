@@ -24,6 +24,7 @@ typedef BOOL PICASSO_DLGRESULT;
 #ifdef RETRO_WIN32
 #define __export
 #define MoveTo(hdc, x, y)       MoveToEx(hdc, x, y, NULL)
+#define VIEWPORT_ORG(hdc, x, y) SetViewportOrgEx(hdc, x, y, NULL)
 #define CMD_ID(wp)              LOWORD(wp)
 #define SCROLL_CODE(wp)         LOWORD(wp)
 #define SCROLL_POS(wp, lp)      HIWORD(wp)
@@ -34,6 +35,7 @@ typedef BOOL PICASSO_DLGRESULT;
 #define FILE_EXISTS(path)       (GetFileAttributes(path) != 0xFFFFFFFFUL)
 #define FILE_DELETE(path)       DeleteFile(path)
 #else
+#define VIEWPORT_ORG(hdc, x, y) SetViewportOrg(hdc, x, y)
 #define CMD_ID(wp)              (wp)
 #define SCROLL_CODE(wp)         (wp)
 #define SCROLL_POS(wp, lp)      LOWORD(lp)
@@ -143,6 +145,9 @@ HDC MemDC(void);
 void FreeDC(HDC dc);
 HDC ScreenDC(void);
 void ReleaseScreenDC(HDC hdc);
+HDC BufBegin(HDC hdcWin, const RECT *rc);
+void BufEnd(HDC hdcWin, HDC dc, const RECT *rc);
+void BufDone(void);
 
 /* ---- file.c ---- */
 BOOL LoadImageFile(const char *path, BOOL *reset);

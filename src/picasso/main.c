@@ -669,10 +669,17 @@ static void PaintColors(HDC hdc)
 static void OnPaint(HWND hwnd)
 {
     PAINTSTRUCT ps;
-    HDC hdc = BeginPaint(hwnd, &ps);
-    RECT r;
+    HDC hdcWin = BeginPaint(hwnd, &ps), hdc;
+    RECT r, pr = ps.rcPaint;
 
-    PalSelect(hdc);
+    PalSelect(hdcWin);
+    hdc = BufBegin(hdcWin, &pr);        /* compose off screen, show in one blit */
+    {                                   /* the background WM_ERASEBKGND skips */
+        HBRUSH br = CreateSolidBrush(GetSysColor(COLOR_BTNFACE));
+
+        FillRect(hdc, &pr, br);
+        DeleteObject(br);
+    }
     if (showToolbar && IntersectRect(&r, &ps.rcPaint, &rcToolbar))
         PaintToolbar(hdc);
     if (showTools && IntersectRect(&r, &ps.rcPaint, &rcTools))
@@ -682,7 +689,8 @@ static void OnPaint(HWND hwnd)
     if (showStatus && IntersectRect(&r, &ps.rcPaint, &rcStatus))
         PaintStatus(hdc);
     Edge(hdc, &rcCanvas, E_SUNKEN);
-    PalUnselect(hdc);
+    BufEnd(hdcWin, hdc, &pr);
+    PalUnselect(hdcWin);
     EndPaint(hwnd, &ps);
 }
 
@@ -1388,6 +1396,9 @@ LRESULT CALLBACK __export FrameProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
         OnPaint(hwnd);
         return 0;
 
+    case WM_ERASEBKGND:                 /* OnPaint fills the background itself */
+        return 1;
+
     case WM_SIZE:
         if (wParam != SIZE_MINIMIZED) {
             Layout();
@@ -1685,6 +1696,7 @@ int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
             DispatchMessage(&msg);
         }
     }
+    BufDone();
     ImageDone();
     FreeArt();
     return (int)msg.wParam;

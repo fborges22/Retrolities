@@ -202,3 +202,58 @@ void ReleaseScreenDC(HDC hdc)
     PalUnselect(hdc);
     ReleaseDC(hFrame, hdc);
 }
+
+/* Off-screen painting.  BufBegin returns a DC (with the palette) whose
+ * client coordinates are those of the window, backed by a cached bitmap the
+ * size of the area rc being painted; BufEnd shows it on hdcWin in one BitBlt.
+ * Composing a window this way keeps its layers (backgrounds, pictures, lines,
+ * frames) from appearing one after the other: that is what flickers, above
+ * all on Windows 3.x.  Without memory for the bitmap, or when already in use,
+ * BufBegin returns hdcWin itself and painting goes straight to the screen. */
+static HBITMAP hbmBuf, hbmBufOld;
+static int bufW, bufH;
+static BOOL bufBusy;
+
+HDC BufBegin(HDC hdcWin, const RECT *rc)
+{
+    int w = rc->right - rc->left, h = rc->bottom - rc->top;
+    HDC dc;
+
+    if (bufBusy || w <= 0 || h <= 0)
+        return hdcWin;
+    if (w > bufW || h > bufH) {
+        w = ((w > bufW ? w : bufW) + 31) & ~31;
+        h = ((h > bufH ? h : bufH) + 31) & ~31;
+        if (hbmBuf)
+            DeleteObject(hbmBuf);
+        hbmBuf = MakeBitmap(w, h);
+        bufW = hbmBuf ? w : 0;
+        bufH = hbmBuf ? h : 0;
+    }
+    if (!hbmBuf || !(dc = MemDC()))
+        return hdcWin;
+    hbmBufOld = SelectObject(dc, hbmBuf);
+    VIEWPORT_ORG(dc, -rc->left, -rc->top);
+    bufBusy = TRUE;
+    return dc;
+}
+
+void BufEnd(HDC hdcWin, HDC dc, const RECT *rc)
+{
+    if (dc == hdcWin)
+        return;
+    VIEWPORT_ORG(dc, 0, 0);
+    BitBlt(hdcWin, rc->left, rc->top, rc->right - rc->left, rc->bottom - rc->top,
+           dc, 0, 0, SRCCOPY);
+    SelectObject(dc, hbmBufOld);
+    FreeDC(dc);
+    bufBusy = FALSE;
+}
+
+void BufDone(void)
+{
+    if (hbmBuf)
+        DeleteObject(hbmBuf);
+    hbmBuf = NULL;
+    bufW = bufH = 0;
+}
