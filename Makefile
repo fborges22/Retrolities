@@ -11,9 +11,10 @@ PLATFORMS := dos win16 win386 win9x winnt
 PROJECTS  ?= $(sort arrow magicdisk polaris $(patsubst src/%/project.mk,%,$(wildcard src/*/project.mk)))
 TYPE      ?= console
 
-.PHONY: all $(PLATFORMS) msclient os2 win64 arrow-os2 arrow-win64 picasso-win64 clean list help new test
+.PHONY: all $(PLATFORMS) msclient os2 win64 arrow-os2 arrow-win64 picasso-win64 setup-win64 clean list help new test
 all: $(PLATFORMS) $(if $(filter arrow,$(PROJECTS)),arrow-os2 arrow-win64) \
-	$(if $(filter picasso,$(PROJECTS)),picasso-win64)
+	$(if $(filter picasso,$(PROJECTS)),picasso-win64) \
+	$(if $(filter setup,$(PROJECTS)),setup-win64)
 
 $(PLATFORMS):
 	@for p in $(PROJECTS); do \
@@ -30,13 +31,16 @@ $(PLATFORMS):
 	  fi; \
 	done
 
-win64: arrow-win64 picasso-win64
+win64: arrow-win64 picasso-win64 setup-win64
 
 arrow-win64:
 	@$(MAKE) --no-print-directory -C src/arrow win64
 
 picasso-win64:
 	@$(MAKE) --no-print-directory -C src/picasso win64
+
+setup-win64:
+	@$(MAKE) --no-print-directory -C src/setup win64
 
 os2:
 	@$(MAKE) --no-print-directory -C src/arrow os2
@@ -50,7 +54,7 @@ clean:
 	rm -rf build
 
 list:
-	@echo "platforms: $(PLATFORMS) (Arrow also has os2; win64 builds Arrow and Picasso)"
+	@echo "platforms: $(PLATFORMS) (Arrow also has os2; win64 builds Arrow, Picasso and Setup)"
 	@echo "projects:  $(PROJECTS)"
 
 new:
@@ -64,7 +68,7 @@ help:
 	@echo "make <platform>            build for one of: $(PLATFORMS)"
 	@echo "make os2                   build Arrow for OS/2 2.0+"
 	@echo "make msclient MSSDK=<path>  build Arrow for resident MSCLIENT TCP/IP"
-	@echo "make win64                 build Arrow and Picasso for x64 Windows"
+	@echo "make win64                 build Arrow, Picasso and Setup for x64 Windows"
 	@echo "make PROJECTS='a b' ...    restrict the build to some projects"
 	@echo "make new NAME=x [TYPE=gui] scaffold src/x (TYPE: console | gui)"
 	@echo "make list                  show platforms and projects"

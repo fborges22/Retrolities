@@ -10,7 +10,7 @@ in Docker.
 docker compose run --rm build                    # build all utilities and Arrow targets
 docker compose run --rm build make dos           # build one platform
 docker compose run --rm build make win386        # 32-bit Windows 3.x programs (ShellIV)
-docker compose run --rm build make win64         # Arrow and Picasso for x64 Windows
+docker compose run --rm build make win64         # Arrow, Picasso and Setup for x64 Windows
 docker compose run --rm build make help          # list targets
 docker compose run --rm test                     # format, smoke and protocol tests
 docker compose run --rm build bash               # open the build environment
@@ -44,7 +44,25 @@ retaining platform suffixes (for example, `TOOLNAME64.EXE` becomes
 the original build files.
 
 Existing build files are retained; no clean is performed. The ZIP is
-replaced only after both the build and packaging succeed.
+replaced only after both the build and packaging succeed. Setup programs
+are left out of this ZIP because they need a setup distribution.
+
+### Setup distribution
+
+`--setup` packages an installable distribution in place of the flat ZIP.
+It creates `build/retrolities-setup.zip` and leaves the same tree in
+`build/setup`:
+
+```sh
+python3 tools/build_pack.py --setup
+python3 tools/build_pack.py --skip-build --setup --setup-version 1.2
+```
+
+The tree holds `SETUP.EXE` (DOS and Windows 3.x), `SETUP32.EXE`,
+`SETUPNT.EXE`, `SETUP64.EXE`, the `SETUP.INF` manifest with sizes and
+CRC-32s, `README.TXT`, and the programs in `DOS\`, `WIN16\`, `WIN386\`,
+`WIN9X\`, `WINNT\` and `WIN64\`. Copy it to a disk, CD, or network
+share and run `SETUP`. See [Setup](src/setup/README.md).
 
 | Option | Purpose |
 |---|---|
@@ -54,6 +72,8 @@ replaced only after both the build and packaging succeed.
 | `--skip-build` | Package existing executables without Docker or compilers |
 | `--local` | Build with the locally configured toolchain instead of Docker |
 | `--long-names` | Use full platform suffixes for duplicates, such as `HELLO-win16.EXE` |
+| `--setup` | Package a setup distribution (`build/retrolities-setup.zip`) |
+| `--setup-version VERSION` | Version in `SETUP.INF` (default: date of the last commit) |
 | `--compression deflated\|stored` | Select compression (default: `deflated`) |
 | `--compression-level 0-9` | Deflate level (default: `9`) |
 | `-v`, `--verbose` | Show full compiler/linker commands |
@@ -84,6 +104,7 @@ python3 tools/build_pack.py --local
 | [imgconv](#imgconv-and-libimgio) | All Open Watcom platforms | BMP, PNG, JPEG and TIFF converter |
 | [Polaris](src/polaris/README.md) | PC BIOS (386+), installer for DOS | Boot manager: themed TUI, partition hide/activate, drive swap, El Torito CD and ATAPI ZIP/LS-120 boot without BIOS support |
 | [MagicDisk](src/magicdisk/README.md) | DOS (386 protected mode) | FAT12/16/32 diagnosis and journaled repair: automatic fix, cross-links, lost chains, surface/write tests, partition recovery |
+| [Setup](src/setup/README.md) | DOS, Windows 3.x/9x/NT/2000, x64 Windows (10/11) | Installer, updater and uninstaller in the style of classic installers: DOS text mode wizard and native Windows wizards, per-file update with CRC checks, program groups and shortcuts, PATH, Add/Remove Programs, silent mode |
 | `hello` | All Open Watcom platforms | Console example |
 | `hellowin` | Windows | GUI example with resources |
 
@@ -189,8 +210,8 @@ The common Open Watcom build system supports these platforms:
 | `win9x` | Windows 95/98/ME | `wcc386` | 386, ANSI API |
 | `winnt` | Windows NT 4.0 / 2000 | `wcc386` | Pentium-tuned, optional UNICODE |
 
-Arrow and Picasso have x64 Windows targets, `win64`, built with MinGW-w64 in
-the same build image. Standard outputs use `build/<platform>/bin/NAME.EXE`; object
+Arrow, Picasso and Setup have x64 Windows targets, `win64`, built with
+MinGW-w64 in the same build image. Standard outputs use `build/<platform>/bin/NAME.EXE`; object
 files, maps and libraries are under `build/<platform>/obj` and `.../lib`.
 
 ### Repository layout
@@ -206,8 +227,8 @@ tests/          shared smoke-test and GUI-test runners
 tools/          project scaffolding and helper scripts
 ```
 
-Arrow and Picasso have dedicated makefiles for their MinGW-w64 x64 targets;
-the top-level Makefile includes them in `win64` builds.
+Arrow, Picasso and Setup have dedicated makefiles for their MinGW-w64 x64
+targets; the top-level Makefile includes them in `win64` builds.
 
 ### Adding a utility
 
@@ -229,10 +250,11 @@ under `src/` with a `project.mk` are discovered and built automatically.
 | `SRCS` | `*.c`, `*.cpp`, `*.asm` in the project directory | Source files |
 | `RES` | None | Windows resource script (`.rc`) |
 | `LIBS` | `retro` | Libraries from `lib/` to link |
+| `DEPS` | None | Extra files the program is relinked after, for example a DOS stub |
 | `UNICODE` | Off | Define Unicode macros on `winnt` |
 | `CFLAGS`, `CXXFLAGS`, `AFLAGS`, `RCFLAGS`, `LDFLAGS` | — | Additional tool options |
 
-Per-platform variants such as `SRCS_<platform>`, `CFLAGS_<platform>`,
+Per-platform variants such as `SRCS_<platform>`, `DEPS_<platform>`, `CFLAGS_<platform>`,
 `MODEL_<platform>` and `CPU_<platform>` override defaults. `LDFLAGS` accepts
 `wlink` directives, for example `LDFLAGS_dos := option stack=8k`. A library
 sets `KIND := lib` in its `project.mk`; its directory is added to the include

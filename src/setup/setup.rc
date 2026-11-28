@@ -1,0 +1,9 @@
+/* Retrolities Setup resources. */
+#include <windows.h>
+
+SETUP ICON "res/setup.ico"
+
+#ifdef RETRO_WIN64
+/* Windows XP+ visual styles, per-monitor DPI and elevation for admins */
+1 24 "res/setup.manifest"
+#endif

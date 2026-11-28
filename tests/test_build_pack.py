@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import zipfile
+import zlib
 
 
 spec = importlib.util.spec_from_file_location(
@@ -186,6 +187,83 @@ class BuildPackTests(unittest.TestCase):
                 build_pack.pack_artifacts(self.root, self.output)
         self.assertEqual(self.output.read_bytes(), b"previous ZIP")
         self.assertEqual(list(self.output.parent.glob(".retrolities-*")), [])
+
+
+class SetupTreeTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        for name, data in {
+            "build/dos/bin/SETUP.EXE": b"dos setup",
+            "build/win16/bin/SETUP.EXE": b"win16 setup with stub",
+            "build/win9x/bin/SETUP.EXE": b"win9x setup",
+            "build/winnt/bin/SETUP.EXE": b"nt setup",
+            "build/win64/bin/SETUP64.EXE": b"x64 setup",
+            "build/dos/bin/ARROWD.EXE": b"dos arrow",
+            "build/win16/bin/PICASSO.EXE": b"win16 paint",
+            "build/winnt/bin/PICASSO.EXE": b"nt paint",
+            "build/winnt/bin/SHELLIV.EXE": b"nt shell",
+            "build/win64/bin/PICASSO64.EXE": b"x64 paint",
+            "build/os2/bin/ARROWO.EXE": b"os2 arrow",
+        }.items():
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        (self.root / "README.md").write_text("# Title \u2014 caf\u00e9\n", encoding="utf-8")
+        self.tree = self.root / "build" / "setup"
+
+    def manifest(self):
+        files = {}
+        for line in (self.tree / "SETUP.INF").read_text().splitlines():
+            parts = line.split("|")
+            if len(parts) == 8:
+                files.setdefault(parts[3], []).append(parts)
+        return files
+
+    def test_layout_manifest_sizes_and_crcs(self):
+        build_pack.make_setup_tree(self.root, self.tree, version="2.5")
+        inf = (self.tree / "SETUP.INF").read_bytes()
+        self.assertIn(b"\r\nVersion=2.5\r\n", inf)
+        self.assertEqual((self.tree / "SETUP.EXE").read_bytes(), b"win16 setup with stub")
+        self.assertEqual((self.tree / "SETUP32.EXE").read_bytes(), b"win9x setup")
+        self.assertEqual((self.tree / "WIN64" / "PICASSO64.EXE").read_bytes(), b"x64 paint")
+        self.assertEqual((self.tree / "README.TXT").read_bytes(), b"# Title -- cafe\r\n")
+        self.assertFalse((self.tree / "OS2").exists())
+        for entries in self.manifest().values():
+            for component, hosts, source, target, size, crc, flags, link in entries:
+                data = (self.tree / source.replace("\\", "/")).read_bytes()
+                self.assertEqual(int(size), len(data))
+                self.assertEqual(int(crc, 16), zlib.crc32(data))
+
+    def test_hosts_prefer_native_builds(self):
+        build_pack.make_setup_tree(self.root, self.tree, version="1.0")
+        files = self.manifest()
+        by_source = {e[2]: e for entries in files.values() for e in entries}
+        self.assertEqual(by_source["SETUP.EXE"][1], "D3")
+        self.assertEqual(by_source["WIN16\\PICASSO.EXE"][1], "3")
+        self.assertEqual(by_source["WINNT\\PICASSO.EXE"][1], "N")      # x64 has its own
+        self.assertEqual(by_source["WINNT\\SHELLIV.EXE"][1], "NX")     # x64 uses NT's
+        self.assertEqual(by_source["WIN64\\PICASSO64.EXE"][6:], ["SD", "Picasso"])
+        self.assertEqual(files["DOS\\ARROWD.EXE"][0][:2], ["dostools", "39"])
+        self.assertEqual(files["ARROWD.EXE"][0][:2], ["arrow", "D"])
+
+    def test_cli_setup_packs_the_tree(self):
+        output = self.root / "dist.zip"
+        with patch.object(build_pack, "ROOT", self.root), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(build_pack.main(
+                ["--skip-build", "--setup", "--setup-version", "3.0", "-o", str(output)]), 0)
+        with zipfile.ZipFile(output) as archive:
+            names = set(archive.namelist())
+            self.assertIn("SETUP.INF", names)
+            self.assertIn("WINNT/SHELLIV.EXE", names)
+            self.assertIn(b"Version=3.0", archive.read("SETUP.INF"))
+
+    def test_flat_zip_leaves_out_setup(self):
+        build_pack.pack_artifacts(self.root, self.root / "flat.zip")
+        with zipfile.ZipFile(self.root / "flat.zip") as archive:
+            self.assertFalse(any(n.upper().startswith("SETUP") for n in archive.namelist()))
 
 
 if __name__ == "__main__":

@@ -147,6 +147,9 @@ libs:
 	done
 $(LIB_FILES): libs ;
 
+# Extra files the program depends on (for example a DOS stub).
+$(TARGET): $(DEPS) $(DEPS_$(PLATFORM))
+
 ifeq ($(BIND),)
 $(TARGET): $(OBJS) $(RES_FILE) $(LIB_FILES) | $(BIN_DIR)
 	$(call say,LINK,$@)
